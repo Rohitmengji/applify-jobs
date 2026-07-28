@@ -8,6 +8,7 @@ interface Props {
   count: number;
   busy: boolean;
   learnedCount?: number;
+  completeness?: number | null;
   variants?: VariantOption[];
   activeVariantId?: string | null;
   onSwitchVariant?: (id: string) => void;
@@ -19,6 +20,7 @@ export function StatusBar({
   count,
   busy,
   learnedCount = 0,
+  completeness = null,
   variants = [],
   activeVariantId,
   onSwitchVariant,
@@ -43,6 +45,15 @@ export function StatusBar({
               <span title="Answers OneClick has learned and will auto-fill from now on">
                 · 🧠 {learnedCount} learned
               </span>
+            )}
+            {completeness != null && completeness < 100 && (
+              <button
+                onClick={() => chrome.runtime.openOptionsPage()}
+                title="Your profile is missing fields real ATS forms commonly ask for — click to fill them in"
+                className="rounded-full bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25"
+              >
+                Profile {completeness}%
+              </button>
             )}
           </div>
         </div>
