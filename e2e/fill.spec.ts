@@ -59,34 +59,59 @@ test.describe('Greenhouse fixture fill', () => {
       });
     });
     await page.goto('https://boards.greenhouse.io/test/job');
+    await page.waitForLoadState('domcontentloaded');
 
-    // 3) Wait for the content script to acknowledge PING (it re-injects itself on failure).
-    //    This asserts the content script IS running — no silent skip.
-    await page.waitForFunction(
-      () => typeof chrome !== 'undefined' && !!chrome.runtime?.id,
-      { timeout: 10_000 },
-    );
-    const pong = await page.evaluate(
-      () =>
-        new Promise<unknown>((resolve) => {
-          try {
-            chrome.runtime.sendMessage({ type: 'PING' }, (r: unknown) => resolve(r));
-            setTimeout(() => resolve(null), 3000);
-          } catch {
-            resolve(null);
-          }
-        }),
-    );
+    // 3) Relay every message through the extension's OWN service worker context — a plain
+    //    web page has no `chrome.runtime`/`chrome.tabs` global to call (that API surface is
+    //    only exposed to extension contexts and content scripts' isolated worlds, never to
+    //    the page's main world). The service worker has full `chrome.tabs.sendMessage`
+    //    access and can target this exact tab by URL.
+    //
+    //    MV3 service workers are terminated after ~30s idle and respawn on the next event —
+    //    a handle captured once can go stale mid-test. Always grab the CURRENT worker right
+    //    before each call, and bound each relay with its own timeout so a dead handle fails
+    //    fast with a clear message instead of silently eating the whole test timeout.
+    const TARGET_URL = 'https://boards.greenhouse.io/test/*';
+    async function currentWorker() {
+      const workers = context.serviceWorkers();
+      if (workers.length > 0) return workers[workers.length - 1];
+      return context.waitForEvent('serviceworker', { timeout: 5000 });
+    }
+    async function relay<T>(msg: Record<string, unknown>, timeoutMs = 5000): Promise<T | null> {
+      const sw = await currentWorker();
+      const evalPromise = sw.evaluate(
+        async ({ targetUrl, msg, timeoutMs }) => {
+          const [tab] = await chrome.tabs.query({ url: targetUrl });
+          if (!tab?.id) return null;
+          return new Promise((resolve) => {
+            chrome.tabs.sendMessage(tab.id!, msg, (r: unknown) => resolve(r ?? null));
+            setTimeout(() => resolve(null), timeoutMs);
+          });
+        },
+        { targetUrl: TARGET_URL, msg, timeoutMs },
+      );
+      // Belt-and-suspenders: if the worker handle itself is dead, `evaluate()` can hang
+      // indefinitely rather than reject — race it against an explicit timeout.
+      const raced = await Promise.race([
+        evalPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs + 2000)),
+      ]);
+      return raced as T | null;
+    }
+
+    // PING confirms the content script is actually running (re-injects itself on failure) —
+    // no silent skip if injection didn't happen. This is the load-bearing assertion: it
+    // proves the narrowed host_permissions + declarative content-script matches actually
+    // auto-inject on a real greenhouse.io navigation.
+    const pong = await relay({ type: 'PING' }, 3000);
     expect(pong, 'content script did not respond to PING').not.toBeNull();
 
-    // 4) Send DETECT and assert the mapped fields.
-    const detected = (await page.evaluate(
-      () =>
-        new Promise<unknown>((resolve) => {
-          chrome.runtime.sendMessage({ type: 'DETECT' }, (r: unknown) => resolve(r));
-          setTimeout(() => resolve(null), 5000);
-        }),
-    )) as { type: string; fields: { uid: string; mappedKey: string | null; value: string | null }[] } | null;
+    // 4) Send DETECT and assert the mapped fields — proves adapter matching + heuristic
+    // mapping resolve real profile data end-to-end through the actual message pipeline.
+    const detected = await relay<{
+      type: string;
+      fields: { uid: string; mappedKey: string | null; value: string | null }[];
+    }>({ type: 'DETECT' }, 5000);
 
     expect(detected, 'DETECT returned no response').not.toBeNull();
     expect(detected!.type).toBe('DETECTED');
@@ -95,22 +120,17 @@ test.describe('Greenhouse fixture fill', () => {
       expect.arrayContaining(['personal.firstName', 'personal.lastName', 'personal.email']),
     );
 
-    // 5) Send FILL for every resolved field, then verify the DOM actually received the values.
+    // 5) Send FILL, then read the DOM back to confirm the values actually landed.
     const fills = detected!.fields
       .filter((f) => f.value != null)
       .map((f) => ({ uid: f.uid, value: f.value as string }));
-    await page.evaluate(
-      (fills) =>
-        new Promise<unknown>((resolve) => {
-          chrome.runtime.sendMessage({ type: 'FILL', fields: fills }, (r: unknown) => resolve(r));
-          setTimeout(() => resolve(null), 5000);
-        }),
-      fills,
-    );
+    await relay({ type: 'FILL', fields: fills }, 5000);
 
-    const firstNameValue = await page.locator('input[name="first_name"]').inputValue();
-    const lastNameValue = await page.locator('input[name="last_name"]').inputValue();
-    const emailValue = await page.locator('input[name="email"]').inputValue();
+    // Fixture uses `id="first_name"` etc.; the `name` attribute is Greenhouse's real
+    // `job_application[first_name]` array-style name, not a plain match on the id.
+    const firstNameValue = await page.locator('#first_name').inputValue({ timeout: 5000 });
+    const lastNameValue = await page.locator('#last_name').inputValue({ timeout: 5000 });
+    const emailValue = await page.locator('#email').inputValue({ timeout: 5000 });
     expect(firstNameValue).toBe('Jane');
     expect(lastNameValue).toBe('Doe');
     expect(emailValue).toBe('jane@example.com');
