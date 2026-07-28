@@ -112,11 +112,26 @@ export function App() {
     (f) => f.signals.required && f.kind !== 'file' && (f.value == null || f.value === ''),
   );
 
+  // Adapter-fallback diagnostic (churn-reduction #2): we recognize this ATS (adapterId is
+  // set — the tenant matched a known domain/pattern) but almost nothing actually resolved via
+  // the tuned adapter, meaning the page's real markup doesn't match what the adapter expects
+  // (a tenant redesign, a non-standard build, etc.) and everything fell through to the
+  // generic heuristic/LLM layers. Silent fallback is the #1 "it just doesn't work" churn
+  // moment — name it instead of leaving the user to guess.
+  const adapterMappedCount = fields.filter((f) => f.source === 'adapter').length;
+  const adapterFallback =
+    adapterId != null && fields.length >= 4 && adapterMappedCount / fields.length < 0.25 && !busy;
+
   const tabIdRef = useRef<number | null>(null); // tab this panel is bound to (#5)
   const windowIdRef = useRef<number | undefined>(undefined); // the window this panel lives in
   const adapterFrameRef = useRef(0); // frame that owns the multi-step adapter
   const detectIdRef = useRef(0); // increments each detect() so a slow run can't clobber a newer one
   const committedRef = useRef<Map<string, string>>(new Map()); // uid → last value auto-saved (avoid re-saving)
+  // Frames touched by the most recent Fill/Fill&Next/wizard step — lets "Undo last fill"
+  // target exactly the frames that were written to. Single-level: cleared after an undo, and
+  // replaced (not appended) on the next fill so it never grows unbounded across a session.
+  const lastFillFramesRef = useRef<Set<number> | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
 
   // Ask the LLM to map fields the deterministic layers left unmapped, then resolve their
   // values from the profile (§11.4/§11.5). Returns a per-uid patch map so the caller can
@@ -182,6 +197,8 @@ export function App() {
     setStatus(null);
     setIsRunning(false);
     committedRef.current.clear();
+    lastFillFramesRef.current = null; // fresh page/tab — the old undo snapshot no longer applies
+    setCanUndo(false);
 
     const noContent = () => {
       setNotice(
@@ -683,6 +700,10 @@ export function App() {
       for (const [fid, list] of byFrame) {
         await sendToFrame(tabId, fid, { type: 'FILL', fields: list });
       }
+      // Remember exactly which frames this Fill touched, so "Undo last fill" can target
+      // them precisely (and nothing else) — replaces any previous snapshot (single-level).
+      lastFillFramesRef.current = new Set(byFrame.keys());
+      setCanUndo(byFrame.size > 0);
 
       // 3) repeatable sections (Work Experience / Education). Routed to the adapter frame;
       // a no-op on ATSs without a section spec. Bounded + timeout-guarded in the content
@@ -784,6 +805,8 @@ export function App() {
       const tabId = await activeTabGuard();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'WIZARD_NEXT' });
+      lastFillFramesRef.current = new Set([adapterFrameRef.current]);
+      setCanUndo(true);
     } catch {
       /* page navigated / port closed — status arrives via broadcast */
     } finally {
@@ -798,6 +821,10 @@ export function App() {
       const tabId = await activeTabGuard();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'WIZARD_RUN' });
+      // WIZARD_RUN drives multiple steps; the content script's undo snapshot naturally
+      // reflects whichever step ran last, so "Undo last fill" still does something sane.
+      lastFillFramesRef.current = new Set([adapterFrameRef.current]);
+      setCanUndo(true);
     } catch {
       /* run proceeds via STATUS broadcasts even if the ack channel closes */
     } finally {
@@ -812,12 +839,52 @@ export function App() {
       const tabId = await activeTabGuard();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'FILL_AND_NEXT' });
+      lastFillFramesRef.current = new Set([adapterFrameRef.current]);
+      setCanUndo(true);
     } catch {
       /* page navigated or port closed */
     } finally {
       setBusy(false);
     }
   }, []);
+
+  // "Undo last fill" (churn-reduction #1) — restores every field touched by the most
+  // recent Fill/Fill&Next/wizard step to its pre-fill value. Single-level: once used (or
+  // once a new Fill/detect happens), there's nothing left to undo. Best-effort per field —
+  // a handful of custom controls (e.g. some custom dropdowns) may not be perfectly
+  // revertible, so we report how many actually reverted rather than promising all-or-nothing.
+  const undoLastFill = useCallback(async () => {
+    const frames = lastFillFramesRef.current;
+    if (!frames || frames.size === 0) return;
+    setBusy(true);
+    try {
+      const tabId = await activeTabGuard();
+      if (tabId == null) return;
+      let reverted = 0;
+      let skipped = 0;
+      for (const fid of frames) {
+        try {
+          const r = await sendToFrame(tabId, fid, { type: 'REVERT_FILL' });
+          if (r.type === 'REVERT_RESULT') {
+            reverted += r.reverted;
+            skipped += r.skipped;
+          }
+        } catch {
+          /* frame gone / port closed — continue with the others */
+        }
+      }
+      lastFillFramesRef.current = null; // single-level — nothing left to undo after this
+      setCanUndo(false);
+      setNotice(
+        reverted > 0
+          ? `Undid ${reverted} field${reverted === 1 ? '' : 's'}.${skipped > 0 ? ` (${skipped} couldn't be reverted automatically.)` : ''}`
+          : "Nothing could be undone automatically — you'll need to clear those fields by hand.",
+      );
+      void detect(); // reflect the reverted values in the review table
+    } finally {
+      setBusy(false);
+    }
+  }, [activeTabGuard, detect]);
 
   // Cover letter generation
   const genCoverLetter = useCallback(async () => {
@@ -1186,6 +1253,27 @@ export function App() {
         </div>
       )}
 
+      {/* Adapter-fallback diagnostic (churn-reduction #2): name the silent-failure moment
+          instead of leaving the user to wonder why fields look wrong on a site we claim to
+          support. */}
+      {adapterFallback && (
+        <div
+          role="status"
+          className="mx-3 mt-2 rounded-lg border border-orange-600/40 bg-orange-950/40 px-3 py-2 text-[11px] text-orange-300"
+        >
+          <span className="font-semibold">Heuristic mode:</span> this {adapterId} page&apos;s
+          structure doesn&apos;t match our adapter — falling back to general-purpose matching. Fills
+          may need extra review.{' '}
+          <button
+            onClick={() => setShowReport(true)}
+            className="font-medium underline hover:text-orange-200"
+          >
+            Report this site
+          </button>{' '}
+          so we can fix the adapter.
+        </div>
+      )}
+
       {/* Post-fill summary — makes the fill self-diagnosing: what landed, what didn't. */}
       {showSummary && !busy && (
         <div
@@ -1436,10 +1524,12 @@ export function App() {
         busy={locked}
         hasFields={fields.length > 0}
         multiStep={multiStep}
+        canUndo={canUndo}
         onFill={fillAll}
         onFillAndNext={fillAndNext}
         onNext={runStep}
         onRun={runToReview}
+        onUndo={undoLastFill}
       />
 
       {/* Batch queue — paste multiple job URLs and process them one by one */}

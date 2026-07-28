@@ -7,6 +7,8 @@ import {
   dropFileOnZone,
   attachFile,
   applyConfidenceOverlay,
+  snapshotFieldValue,
+  revertFieldValue,
 } from '@/core/engine/fill';
 import { matchAdapter } from '@/core/engine/adapters';
 import { fillRepeatableSections } from '@/core/engine/sections';
@@ -35,6 +37,9 @@ export default defineContentScript({
   main() {
     let lastFields: DetectedField[] = [];
     let pendingFile: File | null = null;
+    // Snapshot of {field, before-value} for the most recent FILL/FILL_AND_NEXT/WIZARD_NEXT
+    // batch — consumed (and cleared) by REVERT_FILL. Single-level: each new fill replaces it.
+    let lastFillSnapshot: { field: DetectedField; before: string }[] = [];
 
     // Wait for form elements to appear in the DOM (for SPA/Next.js sites that hydrate late).
     // Uses MutationObserver instead of polling — resolves immediately when any input/textarea/
@@ -99,7 +104,11 @@ export default defineContentScript({
       lastFields = fields;
       broadcast({ type: 'DETECTED', fields, adapterId, multiStep });
       const override = adapterOverride();
-      for (const f of fields.filter((x) => x.value != null)) {
+      const toFill = fields.filter((x) => x.value != null);
+      // Snapshot BEFORE mutating the DOM, so "Undo last fill" can restore this step's
+      // pre-fill state (file inputs are excluded — see snapshotFieldValue).
+      lastFillSnapshot = toFill.map((f) => ({ field: f, before: snapshotFieldValue(f) }));
+      for (const f of toFill) {
         try {
           await fillOne(f, f.kind === 'file' ? (pendingFile ?? undefined) : undefined, override);
           broadcast({ type: 'FIELD_FILLED', uid: f.uid, ok: true });
@@ -231,9 +240,39 @@ export default defineContentScript({
             case 'FILL': {
               pauseAutoDetect(); // prevent detect→fill→detect loop
               pendingFile = null; // clear stale file from previous FILL_FILE
-              await fillMany(msg.fields, lastFields, pendingFile, broadcast, adapterOverride());
+              lastFillSnapshot = await fillMany(
+                msg.fields,
+                lastFields,
+                pendingFile,
+                broadcast,
+                adapterOverride(),
+              );
               resumeAutoDetect(true); // resume + redetect to pick up any new fields post-fill
               sendResponse({ type: 'STATUS', status: { phase: 'idle' } } satisfies FromContent);
+              break;
+            }
+
+            case 'REVERT_FILL': {
+              // Undo the most recent FILL/FILL_AND_NEXT/WIZARD_NEXT batch on THIS frame.
+              // Single-level: the snapshot is consumed (cleared) whether or not every
+              // field could be reverted, matching the panel's "undo last fill" semantics.
+              pauseAutoDetect();
+              pauseObserver(); // reverting isn't a user interaction — don't let it get learned
+              const override = adapterOverride();
+              let reverted = 0;
+              let skipped = 0;
+              for (const { field, before } of lastFillSnapshot) {
+                try {
+                  await revertFieldValue(field, before, override);
+                  reverted++;
+                } catch {
+                  skipped++;
+                }
+              }
+              lastFillSnapshot = [];
+              resumeObserver();
+              resumeAutoDetect(true); // re-detect so the panel reflects the reverted values
+              sendResponse({ type: 'REVERT_RESULT', reverted, skipped } satisfies FromContent);
               break;
             }
 
@@ -407,10 +446,11 @@ async function fillMany(
   file: File | null,
   broadcast: (m: FromContent) => void,
   override?: (f: DetectedField, value: string) => Promise<boolean>,
-): Promise<void> {
+): Promise<{ field: DetectedField; before: string }[]> {
   pauseObserver(); // don't record our fills as user interactions
   let hasConditionalFill = false;
   const filled: DetectedField[] = [];
+  const snapshot: { field: DetectedField; before: string }[] = [];
 
   for (const r of resolved) {
     // Skip fields that shouldn't be filled (search boxes, filters, navigation inputs)
@@ -418,6 +458,8 @@ async function fillMany(
     if (!f) continue;
     if (shouldSkipFill(f)) continue;
     f.value = r.value;
+    // Snapshot BEFORE fillOne mutates the DOM, so "Undo last fill" can restore it.
+    if (f.kind !== 'file') snapshot.push({ field: { ...f }, before: snapshotFieldValue(f) });
     try {
       await fillOne(f, file ?? undefined, override);
       broadcast({ type: 'FIELD_FILLED', uid: r.uid, ok: true });
@@ -452,6 +494,8 @@ async function fillMany(
       broadcast({ type: 'DETECTED', fields: newFields, adapterId, multiStep });
     }
   }
+
+  return snapshot;
 }
 
 // Generic heuristic to find "Next"/"Continue"/"Save & Continue" buttons on any site.
