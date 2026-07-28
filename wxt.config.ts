@@ -19,7 +19,7 @@ export default defineConfig({
     name: 'OneClick Apply',
     description:
       'Fill job application forms across every ATS with one click. You review and submit -- the extension never auto-submits.',
-    version: '0.2.1',
+    version: '0.3.0',
     permissions: [
       'storage', // profile + settings
       'sidePanel', // the review surface

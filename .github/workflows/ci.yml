@@ -73,18 +73,33 @@ jobs:
   # E2E: real Chromium with the built extension loaded. Runs on nightly + on any
   # PR that touches the surfaces that can regress live-page behavior. Not part of
   # the required ci-gate — a flaky headed browser must not block unrelated PRs.
+  e2e-changes:
+    name: Detect E2E-relevant changes
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            relevant:
+              - 'src/core/engine/**'
+              - 'src/entrypoints/**'
+              - 'e2e/**'
+              - 'wxt.config.ts'
+
   e2e:
     name: E2E (real Chromium)
     runs-on: ubuntu-latest
-    needs: build
-    # Only run when files that affect live-page behavior change, OR on nightly / manual.
+    needs: [build, e2e-changes]
+    # dorny/paths-filter only evaluates when there's a diff to compare (a PR, or a push with
+    # a parent commit) — on schedule/workflow_dispatch there's no base to diff, so run always.
     if: |
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.changed_files, 'src/core/engine/') ||
-      contains(github.event.pull_request.changed_files, 'src/entrypoints/') ||
-      contains(github.event.pull_request.changed_files, 'e2e/') ||
-      contains(github.event.pull_request.changed_files, 'wxt.config.ts')
+      needs.e2e-changes.outputs.relevant == 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

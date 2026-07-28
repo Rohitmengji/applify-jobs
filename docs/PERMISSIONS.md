@@ -23,12 +23,14 @@ recognizable job sites, not "all your data on all websites."
 the user triggers it. The extension does not read page content beyond form fields, does not
 touch passwords or payment fields, and never auto-submits.
 
-## `optional_host_permissions: https://*/*` _(removed in v1)_
+## `optional_host_permissions: https://*/*` (opt-in, not requested at install)
 
-Removed for v1 to reduce review friction. Generic / self-hosted career pages are supported
-on a per-tab basis via `activeTab` when the user opens the panel. A future v1.1 may
-re-introduce this as an opt-in for power users who want the extension to auto-inject on any
-career page.
+Not part of the install-time grant. Generic / self-hosted career pages already work per-tab
+via `activeTab` when the user opens the panel there. Power users who want the extension to
+auto-run the passive observer on **any** career site can opt in from Settings → "Enable on
+all websites", which calls `chrome.permissions.request({ origins: ['https://*/*'] })` — a
+separate, revocable runtime grant the user must explicitly approve. It is never bundled into
+the initial install prompt.
 
 ## What we do NOT request
 

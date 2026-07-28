@@ -73,6 +73,75 @@ export async function verifyAdminPassword(password: string): Promise<boolean> {
   return mismatch === 0;
 }
 
+// --- Brute-force lockout ---------------------------------------------------
+// The admin panel gates credit allocation and per-user usage data, so repeated guessing
+// shouldn't be free. Escalating lockout: after MAX_ATTEMPTS consecutive failures, the door
+// locks for a duration that doubles each time it's tripped again (capped), and resets to
+// zero on a single successful login.
+const LOCKOUT_KEY = 'adminLockoutState';
+const MAX_ATTEMPTS = 5;
+const BASE_LOCKOUT_MS = 30_000; // 30s
+const MAX_LOCKOUT_MS = 30 * 60_000; // 30 min cap
+
+interface LockoutState {
+  failedAttempts: number;
+  lockedUntil: number; // epoch ms; 0 = not locked
+}
+
+async function getLockoutState(): Promise<LockoutState> {
+  const raw = await chrome.storage.local.get(LOCKOUT_KEY);
+  return (raw[LOCKOUT_KEY] as LockoutState | undefined) ?? { failedAttempts: 0, lockedUntil: 0 };
+}
+
+async function saveLockoutState(state: LockoutState): Promise<void> {
+  await chrome.storage.local.set({ [LOCKOUT_KEY]: state });
+}
+
+/** Returns how long (ms) until login is allowed again; 0 means not locked. */
+export async function getAdminLockoutRemainingMs(): Promise<number> {
+  const state = await getLockoutState();
+  return Math.max(0, state.lockedUntil - Date.now());
+}
+
+/**
+ * Attempt an admin login with brute-force protection. Returns 'ok' on success, 'locked' if
+ * the door is currently locked out (with `retryAfterMs`), or 'invalid' on a wrong password
+ * (with the number of attempts remaining before the next lockout).
+ */
+export async function attemptAdminLogin(
+  password: string,
+): Promise<
+  | { result: 'ok' }
+  | { result: 'locked'; retryAfterMs: number }
+  | { result: 'invalid'; attemptsRemaining: number }
+> {
+  const state = await getLockoutState();
+  const now = Date.now();
+  if (state.lockedUntil > now) {
+    return { result: 'locked', retryAfterMs: state.lockedUntil - now };
+  }
+
+  const ok = await verifyAdminPassword(password);
+  if (ok) {
+    await saveLockoutState({ failedAttempts: 0, lockedUntil: 0 });
+    return { result: 'ok' };
+  }
+
+  const failedAttempts = state.failedAttempts + 1;
+  if (failedAttempts >= MAX_ATTEMPTS) {
+    // Escalate: how many times has the lockout itself been tripped? Use failedAttempts to
+    // derive a doubling backoff, capped so a persistent attacker can't be locked out forever
+    // (which would also lock out the legitimate admin).
+    const timesTripped = Math.floor(failedAttempts / MAX_ATTEMPTS);
+    const lockoutMs = Math.min(BASE_LOCKOUT_MS * 2 ** (timesTripped - 1), MAX_LOCKOUT_MS);
+    await saveLockoutState({ failedAttempts, lockedUntil: now + lockoutMs });
+    return { result: 'locked', retryAfterMs: lockoutMs };
+  }
+
+  await saveLockoutState({ failedAttempts, lockedUntil: 0 });
+  return { result: 'invalid', attemptsRemaining: MAX_ATTEMPTS - failedAttempts };
+}
+
 /** Check if admin password has been set. */
 export async function isAdminSetup(): Promise<boolean> {
   const raw = await chrome.storage.local.get(ADMIN_PASS_KEY);
