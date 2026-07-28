@@ -3,6 +3,7 @@ import { ProfileSchema, type Profile } from '@/core/profile.schema';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
+import { computeProfileCompleteness } from '@/core/engine/completeness';
 import { Button, type SectionProps } from './components/ui';
 import { PersonalSection } from './sections/PersonalSection';
 import { LinksSection } from './sections/LinksSection';
@@ -64,6 +65,12 @@ export function App() {
   const [variants, setVariants] = useState<ProfileVariant[]>([]);
   const [activeVariant, setActiveVariant] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  // Backup-nudge (churn-reduction #5): last time the user exported their profile as JSON.
+  // Losing chrome.storage.local (reinstall, profile reset, new machine) is a cliff-shaped
+  // churn event with zero warning — a periodic "back this up" nudge is the cheapest guard
+  // against it without introducing chrome.storage.sync (explicitly avoided — see profileStore.ts).
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(null);
+  const [backupDismissedAt, setBackupDismissedAt] = useState<number | null>(null);
 
   useEffect(() => {
     void getProfile().then(setDraft);
@@ -72,6 +79,10 @@ export function App() {
     // Show onboarding on first visit
     void chrome.storage.local.get('onboardingDone').then((r) => {
       if (!r.onboardingDone) setShowOnboarding(true);
+    });
+    void chrome.storage.local.get(['lastBackupAt', 'backupDismissedAt']).then((r) => {
+      setLastBackupAt((r.lastBackupAt as number) ?? null);
+      setBackupDismissedAt((r.backupDismissedAt as number) ?? null);
     });
   }, []);
 
@@ -129,6 +140,9 @@ export function App() {
     a.download = 'oneclick-apply-profile.json';
     a.click();
     URL.revokeObjectURL(url);
+    const now = Date.now();
+    setLastBackupAt(now);
+    void chrome.storage.local.set({ lastBackupAt: now });
   }, [draft]);
 
   const importJson = useCallback(async (file: File | undefined) => {
@@ -210,6 +224,16 @@ export function App() {
 
   const activeTab = TABS.find((t) => t.id === active);
   const ActiveSection = activeTab?.C ?? PersonalSection;
+  const completeness = computeProfileCompleteness(draft);
+
+  // Show the backup nudge only once the profile has real data worth losing, and only
+  // when the last export (or dismissal) is stale — never on a brand-new/empty profile.
+  const BACKUP_STALE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+  const hasRealData = !!(draft.personal.firstName && draft.personal.email);
+  const backupAge = lastBackupAt ? Date.now() - lastBackupAt : Infinity;
+  const dismissedRecently =
+    backupDismissedAt != null && Date.now() - backupDismissedAt < BACKUP_STALE_MS;
+  const showBackupNudge = hasRealData && backupAge > BACKUP_STALE_MS && !dismissedRecently;
 
   return (
     <>
@@ -225,6 +249,39 @@ export function App() {
       <div className="mx-auto flex min-h-screen max-w-5xl gap-6 p-6">
         <nav className="w-44 shrink-0 space-y-1">
           <h1 className="mb-3 text-base font-bold text-indigo-400">OneClick Apply</h1>
+
+          {/* Profile completeness meter (churn-reduction #4) — a quiet nudge toward the
+              highest-impact missing fields, not a nag. */}
+          <div className="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-2.5">
+            <div className="mb-1 flex items-center justify-between text-[11px]">
+              <span className="font-medium text-slate-300">Profile complete</span>
+              <span
+                className={`font-semibold ${completeness.score >= 80 ? 'text-green-400' : completeness.score >= 50 ? 'text-amber-400' : 'text-orange-400'}`}
+              >
+                {completeness.score}%
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
+              <div
+                className={`h-full rounded-full transition-all ${completeness.score >= 80 ? 'bg-green-500' : completeness.score >= 50 ? 'bg-amber-500' : 'bg-orange-500'}`}
+                style={{ width: `${completeness.score}%` }}
+              />
+            </div>
+            {completeness.missing.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {completeness.missing.slice(0, 3).map((m) => (
+                  <button
+                    key={m.key}
+                    onClick={() => setActive(m.tab)}
+                    className="rounded-full bg-slate-700 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-indigo-900/60 hover:text-indigo-300"
+                    title={`Add ${m.label} to unlock more fills`}
+                  >
+                    + {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Profile variant switcher */}
           <div className="mb-3 space-y-1">
@@ -312,6 +369,38 @@ export function App() {
         </nav>
 
         <main className="flex-1 space-y-6">
+          {showBackupNudge && (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-600/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+              <span>
+                <span className="font-semibold">Back up your profile.</span>{' '}
+                {lastBackupAt
+                  ? `Last backup was ${Math.floor(backupAge / (24 * 60 * 60 * 1000))} days ago.`
+                  : "You've never exported a backup."}{' '}
+                Your data lives only in this browser — reinstalling or clearing site data would lose
+                it.
+              </span>
+              <span className="flex shrink-0 gap-2">
+                <button
+                  onClick={exportJson}
+                  className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
+                >
+                  Download backup
+                </button>
+                <button
+                  onClick={() => {
+                    const now = Date.now();
+                    setBackupDismissedAt(now);
+                    void chrome.storage.local.set({ backupDismissedAt: now });
+                  }}
+                  className="text-amber-400 hover:text-amber-200"
+                  aria-label="Dismiss backup reminder"
+                >
+                  Dismiss
+                </button>
+              </span>
+            </div>
+          )}
+
           {active === 'applications' ? (
             <ApplicationsSection />
           ) : active === 'analytics' ? (

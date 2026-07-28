@@ -16,6 +16,7 @@ import {
   type ProfileVariant,
 } from '@/core/storage/profileVariants';
 import { learnableEntries } from '@/core/engine/learn';
+import { computeProfileCompleteness } from '@/core/engine/completeness';
 import { findDuplicateAnswer } from '@/core/llm/answerBank';
 import { valueForKey } from '@/core/engine/values';
 import { coerceValueForField, extractNumber } from '@/core/engine/fill';
@@ -87,6 +88,7 @@ export function App() {
   const [resumeOptions, setResumeOptions] = useState<{ id: string; label: string }[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<string | undefined>(undefined);
   const [learnedCount, setLearnedCount] = useState(0); // answers remembered (shown in header)
+  const [completeness, setCompleteness] = useState<number | null>(null); // profile completeness %
   // Profile variant switcher
   const [variants, setVariants] = useState<ProfileVariant[]>([]);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
@@ -225,6 +227,7 @@ export function App() {
       void countLearned().then((n) => {
         if (!stale()) setLearnedCount(n);
       });
+      setCompleteness(computeProfileCompleteness(profile).score);
       // Load profile variants for the switcher
       void Promise.all([getVariants(), getActiveVariantId()]).then(([vs, activeId]) => {
         if (!stale()) {
@@ -1220,6 +1223,7 @@ export function App() {
         count={fields.length}
         busy={locked}
         learnedCount={learnedCount}
+        completeness={completeness}
         variants={variants}
         activeVariantId={activeVariantId}
         onSwitchVariant={async (id) => {
