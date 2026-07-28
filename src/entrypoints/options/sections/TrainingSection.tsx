@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Section, Button, type SectionProps } from '../components/ui';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
-import { recordLearned, exportLearned, importLearned } from '@/core/storage/learnStore';
+import {
+  recordLearned,
+  exportLearned,
+  importLearned,
+  getLearned,
+  deleteLearnedEntry,
+  updateLearnedValue,
+} from '@/core/storage/learnStore';
+import { GLOBAL_SCOPE } from '@/core/engine/learn';
+import type { LearnedEntry } from '@/core/engine/learn';
 
 // The 50 most common job application questions across all ATS platforms.
 // Answer these ONCE and they auto-fill everywhere via the learning engine.
@@ -881,6 +890,11 @@ export function TrainingSection({ draft }: SectionProps) {
         ))}
       </div>
 
+      {/* Live viewer for entries learned from real sidebar edits — not the curated
+          COMMON_QUESTIONS above. Every time the user types an answer into a field via
+          the side panel, it lands here and auto-fills on future forms. */}
+      <LearnedEntriesViewer />
+
       {/* Export/Import learned data */}
       <div className="mt-6 rounded-lg border border-dashed border-slate-600 p-4">
         <h3 className="mb-1 text-sm font-semibold text-slate-300">Learned Data</h3>
@@ -927,5 +941,195 @@ export function TrainingSection({ draft }: SectionProps) {
         </div>
       </div>
     </Section>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Live viewer for arbitrary entries in the learned store — entries created by
+// the user editing a field in the side panel. Editable + deletable inline so
+// users can prune bad answers without exporting/importing JSON.
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface DisplayRow {
+  scopeKey: string; // "adapterId::kind|label" — the primary write key
+  adapterId: string; // display label; GLOBAL_SCOPE renders as "any site"
+  kind: string;
+  label: string;
+  entry: LearnedEntry;
+}
+
+function LearnedEntriesViewer() {
+  const [rows, setRows] = useState<DisplayRow[] | null>(null);
+  const [filter, setFilter] = useState('');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'ats'>('all');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+
+  const reload = async () => {
+    const map = await getLearned();
+    const list: DisplayRow[] = Object.entries(map).map(([scopeKey, entry]) => {
+      const [adapterId, fingerprint] = scopeKey.split('::');
+      const [kind, ...labelParts] = (fingerprint ?? '').split('|');
+      return {
+        scopeKey,
+        adapterId: adapterId || GLOBAL_SCOPE,
+        kind: kind ?? '',
+        label: labelParts.join('|'),
+        entry,
+      };
+    });
+    // Newest first; then by uses desc.
+    list.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt || b.entry.uses - a.entry.uses);
+    setRows(list);
+  };
+
+  useEffect(() => {
+    void reload();
+    // Live refresh when the learned store changes (e.g. user edits a field in the
+    // sidebar while this page is open in another tab).
+    const listener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: chrome.storage.AreaName,
+    ) => {
+      if (area === 'local' && 'learnedFields' in changes) void reload();
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, []);
+
+  if (rows === null) return null;
+
+  const filtered = rows.filter((r) => {
+    if (scopeFilter === 'global' && r.adapterId !== GLOBAL_SCOPE) return false;
+    if (scopeFilter === 'ats' && r.adapterId === GLOBAL_SCOPE) return false;
+    if (!filter) return true;
+    const q = filter.toLowerCase();
+    return (
+      r.label.toLowerCase().includes(q) ||
+      r.entry.value.toLowerCase().includes(q) ||
+      r.adapterId.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="mt-6 rounded-lg border border-slate-600 p-4">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-300">Learned answers</h3>
+          <p className="text-[11px] text-slate-500">
+            Answers OneClick captured from your side-panel edits. Each is keyed by the field&apos;s
+            label + type, so the same question auto-fills on future forms.
+          </p>
+        </div>
+        <span className="shrink-0 text-[11px] text-slate-500">
+          {filtered.length}/{rows.length}
+        </span>
+      </div>
+
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter by question, answer, or site…"
+          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500"
+        />
+        <select
+          value={scopeFilter}
+          onChange={(e) => setScopeFilter(e.target.value as 'all' | 'global' | 'ats')}
+          className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
+        >
+          <option value="all">All scopes</option>
+          <option value="global">Global only</option>
+          <option value="ats">Per-ATS only</option>
+        </select>
+      </div>
+
+      {filtered.length === 0 ? (
+        <p className="py-3 text-center text-[11px] text-slate-500">
+          {rows.length === 0
+            ? 'No learned answers yet. Type into any field in the side panel — your answer is captured on blur.'
+            : 'No entries match this filter.'}
+        </p>
+      ) : (
+        <ul className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+          {filtered.map((r) => (
+            <li
+              key={r.scopeKey}
+              className="rounded border border-slate-700 bg-slate-800/40 px-2.5 py-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[11px] font-medium text-slate-200">
+                    {r.label || '(no label)'}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
+                    <span className="rounded bg-slate-700 px-1.5 py-0.5">{r.kind}</span>
+                    <span className="rounded bg-slate-700 px-1.5 py-0.5">
+                      {r.adapterId === GLOBAL_SCOPE ? 'any site' : r.adapterId}
+                    </span>
+                    {r.entry.uses > 1 && <span>used {r.entry.uses}×</span>}
+                    <span>· {new Date(r.entry.updatedAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    onClick={() => {
+                      setEditing(r.scopeKey);
+                      setEditValue(r.entry.value);
+                    }}
+                    className="text-[10px] text-indigo-400 hover:underline"
+                    aria-label={`Edit answer for ${r.label}`}
+                  >
+                    edit
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await deleteLearnedEntry(r.scopeKey);
+                      await reload();
+                    }}
+                    className="text-[10px] text-red-400 hover:underline"
+                    aria-label={`Forget answer for ${r.label}`}
+                  >
+                    forget
+                  </button>
+                </div>
+              </div>
+
+              {editing === r.scopeKey ? (
+                <div className="mt-1.5 flex items-start gap-1">
+                  <textarea
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    rows={2}
+                    className="flex-1 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200"
+                  />
+                  <div className="flex flex-col gap-1">
+                    <button
+                      onClick={async () => {
+                        await updateLearnedValue(r.scopeKey, editValue);
+                        setEditing(null);
+                        await reload();
+                      }}
+                      className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-indigo-500"
+                    >
+                      save
+                    </button>
+                    <button
+                      onClick={() => setEditing(null)}
+                      className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-400"
+                    >
+                      cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-1 truncate text-[11px] text-slate-300">{r.entry.value}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

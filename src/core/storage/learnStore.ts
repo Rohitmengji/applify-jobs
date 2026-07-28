@@ -56,6 +56,37 @@ export async function clearLearned(): Promise<void> {
   await chrome.storage.local.remove(KEY);
 }
 
+/**
+ * Delete a single learned entry by its full scope key (e.g. "global::text|first name").
+ * Called from the TrainingSection viewer so users can prune bad answers.
+ */
+export async function deleteLearnedEntry(scopeKey: string): Promise<void> {
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    if (!(scopeKey in map)) return;
+    delete map[scopeKey];
+    await chrome.storage.local.set({ [KEY]: map });
+  });
+  writeChain = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Update the value on a single learned entry (edit-in-place from the viewer).
+ * `uses` and `updatedAt` are refreshed so the entry surfaces first on future scans.
+ */
+export async function updateLearnedValue(scopeKey: string, value: string): Promise<void> {
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    const prev = map[scopeKey];
+    if (!prev) return;
+    map[scopeKey] = { ...prev, value, updatedAt: Date.now() };
+    await chrome.storage.local.set({ [KEY]: map });
+  });
+  writeChain = run.catch(() => {});
+  return run;
+}
+
 /** Export learned data as a JSON-serializable object (for backup/transfer). */
 export async function exportLearned(): Promise<LearnedMap> {
   return getLearned();

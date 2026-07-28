@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { DetectedField } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
 import { SOURCE_BADGE, confidenceColor, needsReview, fieldLabel } from '../lib/ui';
@@ -11,8 +11,9 @@ interface Props {
   suggestions?: SavedAnswer[];
   onChange: (uid: string, value: string) => void;
   /** Fires when the user COMMITS an edit (blur after typing, or picking a choice) — used to
-   *  auto-save the answer for future reuse. */
-  onCommit?: (field: DetectedField, value: string) => void;
+   *  auto-save the answer for future reuse. May return a promise that resolves to `true`
+   *  when the value was actually learned (so we can show a brief "saved" pulse). */
+  onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
   onDraft: (field: DetectedField) => void;
   onSaveAnswer?: (question: string, answer: string) => void;
 }
@@ -33,6 +34,21 @@ export function FieldRow({
   const s = field.signals;
   const badge = SOURCE_BADGE[field.source];
   const review = needsReview(field, threshold);
+  // Brief visual confirmation that the answer was captured to the learned store. Cleared
+  // automatically after 2s so it doesn't linger.
+  const [justLearned, setJustLearned] = useState(false);
+  const learnedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashLearned = () => {
+    setJustLearned(true);
+    if (learnedTimer.current) clearTimeout(learnedTimer.current);
+    learnedTimer.current = setTimeout(() => setJustLearned(false), 2000);
+  };
+  const commitWithFeedback = onCommit
+    ? async (f: DetectedField, v: string) => {
+        const result = await onCommit(f, v);
+        if (result !== false) flashLearned();
+      }
+    : undefined;
   // Free-text: explicitly mapped to freeText, OR an unmapped textarea/text field that
   // an open question would land in. Either way, offer "Draft with AI" (§17/§20, #13).
   const isFreeText =
@@ -93,8 +109,18 @@ export function FieldRow({
         field={field}
         labelId={`oca-field-label-${field.uid}`}
         onChange={onChange}
-        onCommit={onCommit}
+        onCommit={commitWithFeedback}
       />
+
+      {justLearned && (
+        <span
+          role="status"
+          aria-live="polite"
+          className="self-start rounded-full bg-fuchsia-900/40 border border-fuchsia-600/40 px-2 py-0.5 text-[9px] font-semibold text-fuchsia-300 animate-pulse"
+        >
+          🧠 Saved to Training — will auto-fill next time
+        </span>
+      )}
 
       {isFreeText && isCoverLetter && !field.value && (
         <button
@@ -162,7 +188,7 @@ function ValueEditor({
   field: DetectedField;
   labelId: string;
   onChange: (uid: string, value: string) => void;
-  onCommit?: (field: DetectedField, value: string) => void;
+  onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
 }) {
   const v = field.value ?? '';
   const set = (val: string) => onChange(field.uid, val);
@@ -170,6 +196,23 @@ function ValueEditor({
   // changed during this focus (so tabbing through an auto-filled field doesn't re-learn it).
   const commit = (val: string) => onCommit?.(field, val);
   const focusValue = useRef(v);
+  // Debounced commit for typed text — fires after the user pauses for 800ms even if they
+  // never blur. Prevents "I typed and clicked Fill immediately, why wasn't it saved" (the
+  // Fill flow also flushes learnableEntries as a backstop, but this makes it observable).
+  const typeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleCommit = (val: string) => {
+    if (typeTimer.current) clearTimeout(typeTimer.current);
+    typeTimer.current = setTimeout(() => {
+      if (val !== focusValue.current) commit(val);
+    }, 800);
+  };
+  const flushAndCommit = (val: string) => {
+    if (typeTimer.current) {
+      clearTimeout(typeTimer.current);
+      typeTimer.current = null;
+    }
+    if (val !== focusValue.current) commit(val);
+  };
 
   if (field.kind === 'file') {
     return (
@@ -236,11 +279,12 @@ function ValueEditor({
       <textarea
         aria-labelledby={labelId}
         value={v}
-        onChange={(e) => set(e.target.value)}
-        onFocus={() => (focusValue.current = v)}
-        onBlur={() => {
-          if (v !== focusValue.current) commit(v);
+        onChange={(e) => {
+          set(e.target.value);
+          scheduleCommit(e.target.value);
         }}
+        onFocus={() => (focusValue.current = v)}
+        onBlur={() => flushAndCommit(v)}
         rows={3}
         className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-200"
       />
@@ -252,11 +296,12 @@ function ValueEditor({
       type="text"
       aria-labelledby={labelId}
       value={v}
-      onChange={(e) => set(e.target.value)}
-      onFocus={() => (focusValue.current = v)}
-      onBlur={() => {
-        if (v !== focusValue.current) commit(v);
+      onChange={(e) => {
+        set(e.target.value);
+        scheduleCommit(e.target.value);
       }}
+      onFocus={() => (focusValue.current = v)}
+      onBlur={() => flushAndCommit(v)}
       className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-200"
     />
   );
