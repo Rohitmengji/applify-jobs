@@ -1184,7 +1184,11 @@ export function App() {
 
       {/* Post-fill summary — makes the fill self-diagnosing: what landed, what didn't. */}
       {showSummary && !busy && (
-        <div className="mx-3 mt-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-3 mt-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px]"
+        >
           <div className="text-slate-200">
             <span className="font-medium text-green-400">
               ✓ Filled {okCount} field{okCount === 1 ? '' : 's'}
@@ -1244,8 +1248,9 @@ export function App() {
           letting the buttons fail silently later (Track 3). */}
       {!aiReady && (
         <div className="mx-3 mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-          <span className="font-medium text-slate-700">AI features are off.</span> Add an OpenAI or
-          Anthropic API key in Settings to unlock cover letters, “Draft All Answers,” and Ask AI.
+          <span className="font-medium text-slate-700">AI features are off.</span> Add an OpenAI,
+          Anthropic, or Google Gemini API key in Settings — or configure a local Ollama endpoint —
+          to unlock cover letters, “Draft All Answers,” and Ask AI.
         </div>
       )}
 

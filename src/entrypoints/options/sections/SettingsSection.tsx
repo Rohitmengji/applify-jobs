@@ -19,13 +19,20 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
   // The LLM key + base URL + provider live in chrome.storage.local (never in the profile, never synced).
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
-  const [provider, setProvider] = useState<'openai' | 'anthropic' | ''>('');
+  type ProviderId = 'openai' | 'anthropic' | 'google' | 'ollama' | '';
+  const [provider, setProvider] = useState<ProviderId>('');
+  const [model, setModel] = useState('');
+  const [modelCheap, setModelCheap] = useState('');
   useEffect(() => {
-    void chrome.storage.local.get(['llmApiKey', 'llmBaseUrl', 'llmProvider']).then((r) => {
-      setApiKey((r.llmApiKey as string) ?? '');
-      setBaseUrl((r.llmBaseUrl as string) ?? '');
-      setProvider((r.llmProvider as 'openai' | 'anthropic') ?? '');
-    });
+    void chrome.storage.local
+      .get(['llmApiKey', 'llmBaseUrl', 'llmProvider', 'llmModel', 'llmModelCheap'])
+      .then((r) => {
+        setApiKey((r.llmApiKey as string) ?? '');
+        setBaseUrl((r.llmBaseUrl as string) ?? '');
+        setProvider((r.llmProvider as ProviderId) ?? '');
+        setModel((r.llmModel as string) ?? '');
+        setModelCheap((r.llmModelCheap as string) ?? '');
+      });
   }, []);
   const saveKey = (k: string) => {
     setApiKey(k);
@@ -34,7 +41,11 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     const hasKey = k.trim().length > 0;
     void setUserKeyActive(hasKey);
     if (hasKey) {
-      const detectedProvider = k.startsWith('sk-ant-') ? 'anthropic' : 'openai';
+      const detectedProvider = k.startsWith('sk-ant-')
+        ? 'anthropic'
+        : k.startsWith('AIza')
+          ? 'google'
+          : 'openai';
       const last4 = k.slice(-4);
       void getUserId().then((uid) => recordUserKey(uid, detectedProvider, last4));
     }
@@ -44,9 +55,53 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     void chrome.storage.local.set({ llmBaseUrl: b });
   };
   const saveProvider = (p: string) => {
-    setProvider(p as 'openai' | 'anthropic' | '');
+    setProvider(p as ProviderId);
     void chrome.storage.local.set({ llmProvider: p });
   };
+  const saveModel = (m: string) => {
+    setModel(m);
+    void chrome.storage.local.set({ llmModel: m });
+  };
+  const saveModelCheap = (m: string) => {
+    setModelCheap(m);
+    void chrome.storage.local.set({ llmModelCheap: m });
+  };
+
+  // Provider defaults — shown as placeholders for base URL + model fields so users
+  // know exactly what will be used when they leave a field blank.
+  const providerDefaults: Record<
+    Exclude<ProviderId, ''>,
+    { base: string; model: string; cheap: string; keyPh: string }
+  > = {
+    openai: {
+      base: 'https://api.openai.com',
+      model: 'gpt-5.4-mini',
+      cheap: 'gpt-5.4-mini',
+      keyPh: 'sk-…',
+    },
+    anthropic: {
+      base: 'https://api.anthropic.com',
+      model: 'claude-opus-4-7',
+      cheap: 'claude-haiku-4-20250414',
+      keyPh: 'sk-ant-…',
+    },
+    google: {
+      base: 'https://generativelanguage.googleapis.com',
+      model: 'gemini-2.5-pro',
+      cheap: 'gemini-2.5-flash',
+      keyPh: 'AIza…',
+    },
+    ollama: {
+      base: 'http://localhost:11434',
+      model: 'llama3.1',
+      cheap: 'llama3.1',
+      keyPh: '(not required)',
+    },
+  };
+  const activeProvider: Exclude<ProviderId, ''> =
+    provider ||
+    (apiKey.startsWith('sk-ant-') ? 'anthropic' : apiKey.startsWith('AIza') ? 'google' : 'openai');
+  const pd = providerDefaults[activeProvider];
 
   // Learning engine: how many field corrections/answers the extension has remembered.
   const [learnedCount, setLearnedCount] = useState(0);
@@ -64,6 +119,26 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     void getCreditConfig().then((c) => setCreditLimit(c.monthlyLimit));
     void getCreditUsage().then((u) => setCreditsUsed(u.used));
   }, []);
+
+  // Optional broad host permission — lets the passive observer run on ANY career site
+  // (not just the enumerated ATS list). Requested at runtime, revocable at any time.
+  const BROAD_ORIGIN = 'https://*/*';
+  const [broadAccess, setBroadAccess] = useState(false);
+  useEffect(() => {
+    void chrome.permissions
+      ?.contains?.({ origins: [BROAD_ORIGIN] })
+      .then(setBroadAccess)
+      .catch(() => setBroadAccess(false));
+  }, []);
+  const toggleBroadAccess = async () => {
+    if (broadAccess) {
+      const ok = await chrome.permissions.remove({ origins: [BROAD_ORIGIN] }).catch(() => false);
+      if (ok) setBroadAccess(false);
+    } else {
+      const ok = await chrome.permissions.request({ origins: [BROAD_ORIGIN] }).catch(() => false);
+      if (ok) setBroadAccess(true);
+    }
+  };
 
   return (
     <Section title="Settings" description="Engine behavior and optional AI assist.">
@@ -106,7 +181,9 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         >
           <option value="">Auto-detect from key</option>
           <option value="openai">OpenAI (gpt-5.4-mini)</option>
-          <option value="anthropic">Anthropic (Haiku for mapping, Opus for drafts)</option>
+          <option value="anthropic">Anthropic (Haiku → Opus)</option>
+          <option value="google">Google Gemini (2.5 Flash → Pro)</option>
+          <option value="ollama">Ollama (local, no key required)</option>
         </select>
       </Field>
       <Field label="API key">
@@ -114,22 +191,31 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
           type="password"
           value={apiKey}
           onChange={saveKey}
-          placeholder={provider === 'anthropic' ? 'sk-ant-…' : 'sk-…'}
+          placeholder={pd.keyPh}
           autoComplete="off"
         />
       </Field>
       <Field
         label="Base URL"
-        hint={`Default: ${provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com'} (or your proxy).`}
+        hint={
+          activeProvider === 'ollama'
+            ? `Default: ${pd.base} — local only. http is permitted for localhost.`
+            : `Default: ${pd.base} (or your proxy).`
+        }
       >
-        <TextInput
-          type="url"
-          value={baseUrl}
-          onChange={saveBase}
-          placeholder={
-            provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com'
-          }
-        />
+        <TextInput type="url" value={baseUrl} onChange={saveBase} placeholder={pd.base} />
+      </Field>
+      <Field
+        label="Model override (default tier)"
+        hint={`Blank uses ${pd.model} — override only if you need a specific model (creative tasks: cover letters, résumé tailoring).`}
+      >
+        <TextInput value={model} onChange={saveModel} placeholder={pd.model} />
+      </Field>
+      <Field
+        label="Model override (cheap tier)"
+        hint={`Blank uses ${pd.cheap} — override only if you need a specific model (classification: field mapping).`}
+      >
+        <TextInput value={modelCheap} onChange={saveModelCheap} placeholder={pd.cheap} />
       </Field>
 
       {/* --- AI Credits Section --- */}
@@ -267,6 +353,19 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
           </button>
         </div>
       )}
+
+      <h3 className="pt-2 text-sm font-semibold text-slate-300">Site access</h3>
+      <p className="text-xs text-slate-500">
+        By default the extension only runs on well-known ATS domains (Greenhouse, Lever, Workday,
+        Ashby, iCIMS, and ≈30 others). Clicking the toolbar icon on any other site grants one-time
+        access via <code className="px-1 rounded bg-slate-800">activeTab</code>. Enable the toggle
+        below to auto-run on every career site — useful for self-hosted or custom career pages.
+      </p>
+      <Toggle
+        checked={broadAccess}
+        onChange={() => void toggleBroadAccess()}
+        label="Enable on all websites (auto-run everywhere)"
+      />
 
       <h3 className="pt-2 text-sm font-semibold text-slate-300">Learning engine</h3>
       <p className="text-xs text-slate-500">

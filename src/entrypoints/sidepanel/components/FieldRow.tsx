@@ -50,24 +50,37 @@ export function FieldRow({
 
   return (
     <li
+      role="listitem"
+      aria-labelledby={`oca-field-label-${field.uid}`}
       className={`flex flex-col gap-1.5 border-b border-slate-700/50 px-3 py-2.5 transition-colors ${review ? 'bg-amber-900/20' : 'hover:bg-slate-800/30'}`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-medium text-slate-200" title={fieldLabel(field)}>
+        <span
+          id={`oca-field-label-${field.uid}`}
+          className="truncate text-xs font-medium text-slate-200"
+          title={fieldLabel(field)}
+        >
           {fieldLabel(field)}
-          {s.required && <span className="ml-0.5 text-red-400">*</span>}
+          {s.required && (
+            <span aria-label="required" className="ml-0.5 text-red-400">
+              *
+            </span>
+          )}
         </span>
         <span className="flex shrink-0 items-center gap-1.5">
           {filled && (
-            <span title="filled" className="text-xs text-green-500">
+            <span title="filled" aria-label="field filled" className="text-xs text-green-500">
               ✓
             </span>
           )}
           <span
+            role="img"
+            aria-label={`${Math.round(field.confidence * 100)} percent confident`}
             className={`h-2 w-2 rounded-full ${confidenceColor(field.confidence)} ring-1 ring-white`}
             title={`${Math.round(field.confidence * 100)}% confident`}
           />
           <span
+            aria-label={`Source: ${field.source}${field.reason ? ` — ${field.reason}` : ''}`}
             className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${badge.cls} cursor-help`}
             title={field.reason ?? `Source: ${field.source}`}
           >
@@ -76,7 +89,12 @@ export function FieldRow({
         </span>
       </div>
 
-      <ValueEditor field={field} onChange={onChange} onCommit={onCommit} />
+      <ValueEditor
+        field={field}
+        labelId={`oca-field-label-${field.uid}`}
+        onChange={onChange}
+        onCommit={onCommit}
+      />
 
       {isFreeText && isCoverLetter && !field.value && (
         <button
@@ -126,17 +144,23 @@ export function FieldRow({
             <span>🧠</span> Save to Training — auto-fills next time
           </button>
         )}
-      {error && <span className="text-[11px] text-red-600">{error}</span>}
+      {error && (
+        <span role="alert" className="text-[11px] text-red-600">
+          {error}
+        </span>
+      )}
     </li>
   );
 }
 
 function ValueEditor({
   field,
+  labelId,
   onChange,
   onCommit,
 }: {
   field: DetectedField;
+  labelId: string;
   onChange: (uid: string, value: string) => void;
   onCommit?: (field: DetectedField, value: string) => void;
 }) {
@@ -149,7 +173,10 @@ function ValueEditor({
 
   if (field.kind === 'file') {
     return (
-      <div className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-400">
+      <div
+        aria-labelledby={labelId}
+        className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-400"
+      >
         {v || 'Résumé will be attached on Fill'}
       </div>
     );
@@ -161,6 +188,7 @@ function ValueEditor({
       <label className="flex items-center gap-2 text-xs text-slate-200">
         <input
           type="checkbox"
+          aria-labelledby={labelId}
           checked={checked}
           onChange={(e) => {
             const val = e.target.checked ? 'yes' : 'no';
@@ -184,6 +212,7 @@ function ValueEditor({
     const unmatched = v !== '' && !opts.includes(v);
     return (
       <select
+        aria-labelledby={labelId}
         value={unmatched ? v : opts.includes(v) ? v : ''}
         onChange={(e) => {
           set(e.target.value);
@@ -205,6 +234,7 @@ function ValueEditor({
   if (field.kind === 'textarea') {
     return (
       <textarea
+        aria-labelledby={labelId}
         value={v}
         onChange={(e) => set(e.target.value)}
         onFocus={() => (focusValue.current = v)}
@@ -220,6 +250,7 @@ function ValueEditor({
   return (
     <input
       type="text"
+      aria-labelledby={labelId}
       value={v}
       onChange={(e) => set(e.target.value)}
       onFocus={() => (focusValue.current = v)}

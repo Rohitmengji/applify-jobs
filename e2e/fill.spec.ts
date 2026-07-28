@@ -12,19 +12,7 @@ const FIXTURES = path.resolve(dir, '../src/tests/fixtures');
 
 test.describe('Greenhouse fixture fill', () => {
   test('detects and fills standard fields', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-
-    // Serve the fixture HTML with a greenhouse-like URL (so the adapter matches)
-    await page.route('https://boards.greenhouse.io/test/**', (route) => {
-      route.fulfill({
-        contentType: 'text/html',
-        path: path.join(FIXTURES, 'greenhouse.html'),
-      });
-    });
-    await page.goto('https://boards.greenhouse.io/test/job');
-    await page.waitForTimeout(2000); // content script injection + detection
-
-    // Inject a profile into the extension's storage (via the extension's background page)
+    // 1) Seed the profile FIRST so the content script has data to fill with.
     const bgPage = await context.newPage();
     await bgPage.goto(`chrome-extension://${extensionId}/options.html`);
     await bgPage.evaluate(() => {
@@ -39,7 +27,12 @@ test.describe('Greenhouse fixture fill', () => {
             address: { country: 'United States' },
           },
           links: { linkedin: 'https://linkedin.com/in/janedoe' },
-          workAuth: { authorizedToWork: true, needsSponsorship: false, requiresVisa: false, authorizedCountries: [] },
+          workAuth: {
+            authorizedToWork: true,
+            needsSponsorship: false,
+            requiresVisa: false,
+            authorizedCountries: [],
+          },
           eeo: {},
           experience: [],
           education: [],
@@ -56,27 +49,71 @@ test.describe('Greenhouse fixture fill', () => {
     });
     await bgPage.close();
 
-    // Send DETECT message to the content script
-    const detected = await page.evaluate(async () => {
-      return new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'DETECT' }, (response: unknown) => {
-          resolve(response);
-        });
+    // 2) Serve the Greenhouse fixture on a real greenhouse.io URL (so the adapter matches
+    //    AND the narrowed host_permissions allow auto-injection of the content script).
+    const page = await context.newPage();
+    await page.route('https://boards.greenhouse.io/test/**', (route) => {
+      route.fulfill({
+        contentType: 'text/html',
+        path: path.join(FIXTURES, 'greenhouse.html'),
       });
-    }).catch(() => null);
+    });
+    await page.goto('https://boards.greenhouse.io/test/job');
 
-    // If the content script is running, it should have detected fields
-    // (On local pages, the content script may not inject — skip gracefully)
-    if (detected && typeof detected === 'object' && 'fields' in (detected as Record<string, unknown>)) {
-      const fields = (detected as { fields: { uid: string; mappedKey: string | null }[] }).fields;
-      expect(fields.length).toBeGreaterThan(0);
+    // 3) Wait for the content script to acknowledge PING (it re-injects itself on failure).
+    //    This asserts the content script IS running — no silent skip.
+    await page.waitForFunction(
+      () => typeof chrome !== 'undefined' && !!chrome.runtime?.id,
+      { timeout: 10_000 },
+    );
+    const pong = await page.evaluate(
+      () =>
+        new Promise<unknown>((resolve) => {
+          try {
+            chrome.runtime.sendMessage({ type: 'PING' }, (r: unknown) => resolve(r));
+            setTimeout(() => resolve(null), 3000);
+          } catch {
+            resolve(null);
+          }
+        }),
+    );
+    expect(pong, 'content script did not respond to PING').not.toBeNull();
 
-      // Check that key fields were mapped
-      const keys = fields.map((f) => f.mappedKey).filter(Boolean);
-      expect(keys).toContain('personal.firstName');
-      expect(keys).toContain('personal.lastName');
-      expect(keys).toContain('personal.email');
-    }
+    // 4) Send DETECT and assert the mapped fields.
+    const detected = (await page.evaluate(
+      () =>
+        new Promise<unknown>((resolve) => {
+          chrome.runtime.sendMessage({ type: 'DETECT' }, (r: unknown) => resolve(r));
+          setTimeout(() => resolve(null), 5000);
+        }),
+    )) as { type: string; fields: { uid: string; mappedKey: string | null; value: string | null }[] } | null;
+
+    expect(detected, 'DETECT returned no response').not.toBeNull();
+    expect(detected!.type).toBe('DETECTED');
+    const keys = detected!.fields.map((f) => f.mappedKey).filter(Boolean);
+    expect(keys, `mapped keys were ${JSON.stringify(keys)}`).toEqual(
+      expect.arrayContaining(['personal.firstName', 'personal.lastName', 'personal.email']),
+    );
+
+    // 5) Send FILL for every resolved field, then verify the DOM actually received the values.
+    const fills = detected!.fields
+      .filter((f) => f.value != null)
+      .map((f) => ({ uid: f.uid, value: f.value as string }));
+    await page.evaluate(
+      (fills) =>
+        new Promise<unknown>((resolve) => {
+          chrome.runtime.sendMessage({ type: 'FILL', fields: fills }, (r: unknown) => resolve(r));
+          setTimeout(() => resolve(null), 5000);
+        }),
+      fills,
+    );
+
+    const firstNameValue = await page.locator('input[name="first_name"]').inputValue();
+    const lastNameValue = await page.locator('input[name="last_name"]').inputValue();
+    const emailValue = await page.locator('input[name="email"]').inputValue();
+    expect(firstNameValue).toBe('Jane');
+    expect(lastNameValue).toBe('Doe');
+    expect(emailValue).toBe('jane@example.com');
 
     await page.close();
   });
