@@ -1,6 +1,6 @@
 # Privacy Policy — OneClick Apply
 
-_Last updated: 2026-07-02_
+_Last updated: 2026-07-28_
 
 OneClick Apply is a **local-first** browser extension. Your data stays on your device. We do
 not run a server that receives your personal data, we do not sell or share your data, and we
@@ -27,11 +27,18 @@ Only two things ever leave your browser, and only when you initiate them:
 1. **Résumé/field data → the job application page** when you click **Fill**. This goes to the
    employer's own application form (the page you're on), exactly as if you had typed it.
 2. **Optional AI assist → your chosen AI provider.** If — and only if — you enable AI features
-   and enter your **own** API key (OpenAI or Anthropic), the extension may send a field's
-   label/question plus relevant profile context to that provider to draft an answer or cover
-   letter. This call is made only from the background service worker, only over HTTPS, and
-   only for fields you ask it to help with. Your API key is stored locally and never sent
-   anywhere except your chosen provider. If you don't enable AI, no external calls are made.
+   and configure a provider, the extension may send a field's label/question plus relevant
+   profile context to that provider to draft an answer or cover letter. You choose the
+   provider in Settings:
+   - **OpenAI, Anthropic, or Google Gemini** — requires your **own** API key, sent only to
+     that provider's official HTTPS endpoint.
+   - **Ollama (local)** — runs entirely on your own machine (`http://localhost:11434` by
+     default); no data leaves your device at all for this option.
+
+   This call is made only from the background service worker, only over HTTPS (or to your
+   local Ollama instance), and only for fields you ask it to help with. Your API key is
+   stored locally and never sent anywhere except your chosen provider. If you don't enable
+   AI, no external calls are made.
 
 ## Sensitive data
 

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   isAdminSetup,
   setAdminPassword,
-  verifyAdminPassword,
+  attemptAdminLogin,
+  getAdminLockoutRemainingMs,
   getAdminConfig,
   saveAdminConfig,
   setUserCredits,
@@ -17,12 +18,28 @@ export function App() {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [lockedUntil, setLockedUntil] = useState(0); // epoch ms; 0 = not locked
+  const [nowTick, setNowTick] = useState(() => Date.now()); // re-renders the countdown
 
   useEffect(() => {
     void isAdminSetup().then((setup) => {
       setNeedsSetup(!setup);
     });
+    void getAdminLockoutRemainingMs().then((ms) => {
+      if (ms > 0) setLockedUntil(Date.now() + ms);
+    });
   }, []);
+
+  // Tick every second while locked so the countdown message stays accurate and the form
+  // re-enables itself the moment the lockout expires (no manual refresh needed).
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) return;
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lockedUntil]);
+
+  const remainingLockMs = Math.max(0, lockedUntil - nowTick);
+  const isLocked = remainingLockMs > 0;
 
   const handleLogin = async () => {
     setError('');
@@ -35,11 +52,18 @@ export function App() {
       setNeedsSetup(false);
       setAuthed(true);
     } else {
-      const valid = await verifyAdminPassword(password);
-      if (valid) {
+      const attempt = await attemptAdminLogin(password);
+      if (attempt.result === 'ok') {
         setAuthed(true);
+      } else if (attempt.result === 'locked') {
+        setLockedUntil(Date.now() + attempt.retryAfterMs);
+        setError(
+          `Too many failed attempts. Try again in ${Math.ceil(attempt.retryAfterMs / 1000)}s.`,
+        );
       } else {
-        setError('Incorrect password.');
+        setError(
+          `Incorrect password. ${attempt.attemptsRemaining} attempt${attempt.attemptsRemaining === 1 ? '' : 's'} remaining before lockout.`,
+        );
       }
     }
     setPassword('');
@@ -62,16 +86,22 @@ export function App() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+            onKeyDown={(e) => e.key === 'Enter' && !isLocked && handleLogin()}
             placeholder={needsSetup ? 'Create a strong password (8+ chars)' : 'Admin password'}
-            className="mb-4 w-full rounded-lg border border-slate-600 bg-slate-700 px-4 py-3 text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+            disabled={isLocked}
+            className="mb-4 w-full rounded-lg border border-slate-600 bg-slate-700 px-4 py-3 text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none disabled:opacity-50"
             autoFocus
           />
           <button
             onClick={handleLogin}
-            className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-500 transition"
+            disabled={isLocked}
+            className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {needsSetup ? 'Set Password & Enter' : 'Login'}
+            {isLocked
+              ? `Locked — retry in ${Math.ceil(remainingLockMs / 1000)}s`
+              : needsSetup
+                ? 'Set Password & Enter'
+                : 'Login'}
           </button>
         </div>
       </div>

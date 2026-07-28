@@ -5,12 +5,16 @@ Work top-to-bottom. Nothing here should be a surprise; the ✅ items are already
 ## Code / build
 
 - [x] `host_permissions` narrowed to enumerated ATS domains (`src/core/atsHosts.ts`);
-      `optional_host_permissions` removed for v1 (reduces review risk).
-- [x] No remote code; only optional call is to the user's own AI provider over HTTPS.
+      `optional_host_permissions: https://*/*` is declared for power users who opt in via
+      Settings → "Enable on all websites" (`chrome.permissions.request` at runtime, revocable
+      — never granted at install time).
+- [x] No remote code; only optional call is to the user's own AI provider over HTTPS
+      (OpenAI, Anthropic, Google Gemini) or to a local Ollama instance.
 - [x] Never auto-submits (verified in unit + e2e smoke).
-- [ ] Bump `version` in `wxt.config.ts`.
-- [ ] `pnpm compile && pnpm test && pnpm lint && pnpm format:check && pnpm build` all green.
-- [ ] `pnpm zip` → upload artifact from `.output`.
+- [x] Bump `version` in `wxt.config.ts` (and `package.json`) — currently `0.3.0`.
+- [x] `pnpm compile && pnpm test && pnpm lint && pnpm format:check && pnpm build` all green.
+- [x] `pnpm zip` → produces `.output/oneclick-apply-0.3.0-chrome.zip` (~1 MB, well under the
+      7 MiB budget).
 - [ ] Extension icon set (16/32/48/128) present and correct.
 
 ## Live verification (do NOT skip — currently unit-covered only)
