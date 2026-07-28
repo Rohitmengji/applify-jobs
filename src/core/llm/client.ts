@@ -12,50 +12,99 @@ import { consumeCredit, hasCreditsRemaining, getUserId } from '../storage/credit
 import { recordUserUsage } from '../storage/adminConfig';
 
 // IMPLEMENTATION.md §19 — called ONLY from the background worker, so API keys never
-// enter a web page. Supports OpenAI or Anthropic (auto-detected from key prefix or
-// explicit provider setting).
+// enter a web page. Supports OpenAI, Anthropic, Google Gemini, and local Ollama
+// (auto-detected from key prefix or explicit provider setting).
 
-export type LlmProvider = 'openai' | 'anthropic';
+export type LlmProvider = 'openai' | 'anthropic' | 'google' | 'ollama';
 
 // Model tiers — use cheaper models for simple classification tasks (mapping),
 // reserve expensive models for creative/complex tasks (tailoring, cover letters).
-const OPENAI_MODEL = 'gpt-5.4-mini';
-const OPENAI_MODEL_CHEAP = 'gpt-5.4-mini'; // already cheap; same model
-const ANTHROPIC_MODEL = 'claude-opus-4-7';
-const ANTHROPIC_MODEL_CHEAP = 'claude-haiku-4-20250414'; // ~10x cheaper for classification
+const DEFAULT_MODELS: Record<LlmProvider, { default: string; cheap: string }> = {
+  openai: { default: 'gpt-5.4-mini', cheap: 'gpt-5.4-mini' },
+  anthropic: { default: 'claude-opus-4-7', cheap: 'claude-haiku-4-20250414' },
+  google: { default: 'gemini-2.5-pro', cheap: 'gemini-2.5-flash' },
+  ollama: { default: 'llama3.1', cheap: 'llama3.1' },
+};
+
+const DEFAULT_BASE: Record<LlmProvider, string> = {
+  openai: 'https://api.openai.com',
+  anthropic: 'https://api.anthropic.com',
+  google: 'https://generativelanguage.googleapis.com',
+  ollama: 'http://localhost:11434',
+};
 
 type ModelTier = 'default' | 'cheap';
 const VALID_KEYS = new Set<string>(PROFILE_KEYS);
 
-// Only https origins are accepted as the LLM endpoint, so the user's API key is never
+// Only trusted origins are accepted as the LLM endpoint, so the user's API key is never
 // shipped over http or to a malformed / credential-bearing URL (finding #7).
+// Exception: Ollama is a local-only runtime, so http is permitted for localhost/127.0.0.1 only.
 function safeBase(raw: string, provider: LlmProvider): string {
-  const defaultUrl = provider === 'openai' ? 'https://api.openai.com' : 'https://api.anthropic.com';
+  const defaultUrl = DEFAULT_BASE[provider];
   try {
     const u = new URL(raw || defaultUrl);
-    if (u.protocol !== 'https:') throw new Error('not https');
-    return (u.origin + u.pathname).replace(/\/$/, '');
+    if (u.protocol === 'https:') return (u.origin + u.pathname).replace(/\/$/, '');
+    // Ollama only — permit http on localhost / 127.0.0.1 / ::1 (no key travels the wire).
+    if (
+      provider === 'ollama' &&
+      u.protocol === 'http:' &&
+      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)
+    ) {
+      return (u.origin + u.pathname).replace(/\/$/, '');
+    }
+    throw new Error('not https');
   } catch {
-    throw new Error('Invalid LLM base URL — use an https:// origin');
+    throw new Error(
+      provider === 'ollama'
+        ? 'Invalid Ollama URL — use http://localhost:11434 (or its https equivalent)'
+        : 'Invalid LLM base URL — use an https:// origin',
+    );
   }
 }
 
 function detectProvider(key: string, explicit?: string): LlmProvider {
-  if (explicit === 'openai' || explicit === 'anthropic') return explicit;
+  if (
+    explicit === 'openai' ||
+    explicit === 'anthropic' ||
+    explicit === 'google' ||
+    explicit === 'ollama'
+  )
+    return explicit;
   if (key.startsWith('sk-ant-')) return 'anthropic';
+  if (key.startsWith('AIza')) return 'google'; // Google API keys begin with "AIza"
   return 'openai'; // default to OpenAI (covers sk-... keys)
 }
 
-async function getConfig(): Promise<{ key: string; base: string; provider: LlmProvider }> {
+async function getConfig(): Promise<{
+  key: string;
+  base: string;
+  provider: LlmProvider;
+  models: { default: string; cheap: string };
+}> {
   const {
     llmApiKey = '',
     llmBaseUrl = '',
     llmProvider = '',
-  } = await chrome.storage.local.get(['llmApiKey', 'llmBaseUrl', 'llmProvider']);
+    llmModel = '',
+    llmModelCheap = '',
+  } = await chrome.storage.local.get([
+    'llmApiKey',
+    'llmBaseUrl',
+    'llmProvider',
+    'llmModel',
+    'llmModelCheap',
+  ]);
   const key = (llmApiKey as string).trim();
-  if (!key) throw new Error('No API key configured — add one in Settings.');
-  const provider = detectProvider(key, llmProvider);
-  return { key, base: safeBase(llmBaseUrl, provider), provider };
+  const provider = detectProvider(key, llmProvider as string);
+  // Ollama is local and keyless — don't require an API key.
+  if (!key && provider !== 'ollama')
+    throw new Error('No API key configured — add one in Settings.');
+  const defaults = DEFAULT_MODELS[provider];
+  const models = {
+    default: (llmModel as string).trim() || defaults.default,
+    cheap: (llmModelCheap as string).trim() || defaults.cheap,
+  };
+  return { key, base: safeBase(llmBaseUrl as string, provider), provider, models };
 }
 
 const LLM_TIMEOUT_MS = 30_000;
@@ -73,18 +122,18 @@ async function callLLM(
   if (!(await checkDailyBudget())) {
     throw new Error('Daily AI call budget reached. Restart your browser to reset.');
   }
-  // Credit system: check if user has credits remaining (or their own key)
-  if (!(await hasCreditsRemaining())) {
+  const { key, base, provider, models } = await getConfig();
+  // Credit system: check if user has credits remaining (or their own key).
+  // Ollama runs locally and costs nothing — skip the credit meter entirely.
+  if (provider !== 'ollama' && !(await hasCreditsRemaining())) {
     throw new Error(
       "Monthly AI credits exhausted. Add your own API key in Settings to continue, or wait for next month's reset.",
     );
   }
-  const { key, base, provider } = await getConfig();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
 
-  const openaiModel = tier === 'cheap' ? OPENAI_MODEL_CHEAP : OPENAI_MODEL;
-  const anthropicModel = tier === 'cheap' ? ANTHROPIC_MODEL_CHEAP : ANTHROPIC_MODEL;
+  const model = tier === 'cheap' ? models.cheap : models.default;
 
   try {
     if (provider === 'openai') {
@@ -96,7 +145,7 @@ async function callLLM(
           authorization: `Bearer ${key}`,
         },
         body: JSON.stringify({
-          model: openaiModel,
+          model,
           max_completion_tokens: maxTokens,
           messages: [
             { role: 'system', content: system },
@@ -109,32 +158,77 @@ async function callLLM(
       return data.choices?.[0]?.message?.content ?? '';
     }
 
-    // Anthropic
-    const res = await fetch(`${base}/v1/messages`, {
+    if (provider === 'anthropic') {
+      const res = await fetch(`${base}/v1/messages`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          system,
+          messages: [{ role: 'user', content: user }],
+        }),
+      });
+      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      const data = await res.json();
+      return (data.content ?? [])
+        .filter((b: { type: string }) => b.type === 'text')
+        .map((b: { text: string }) => b.text)
+        .join('\n');
+    }
+
+    if (provider === 'google') {
+      // Gemini v1beta generateContent — key travels in the query string per Google convention.
+      const res = await fetch(
+        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { role: 'system', parts: [{ text: system }] },
+            contents: [{ role: 'user', parts: [{ text: user }] }],
+            generationConfig: { maxOutputTokens: maxTokens },
+          }),
+        },
+      );
+      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts ?? [];
+      return parts
+        .map((p: { text?: string }) => p.text ?? '')
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    // Ollama (local) — no API key; base is a http://localhost URL vetted by safeBase.
+    const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
       signal: controller.signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-      },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: anthropicModel,
-        max_tokens: maxTokens,
-        system,
-        messages: [{ role: 'user', content: user }],
+        model,
+        stream: false,
+        options: { num_predict: maxTokens },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
       }),
     });
     if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
     const data = await res.json();
-    return (data.content ?? [])
-      .filter((b: { type: string }) => b.type === 'text')
-      .map((b: { text: string }) => b.text)
-      .join('\n');
+    return data?.message?.content ?? '';
   } finally {
     clearTimeout(timer);
     void recordDailyCall();
-    void consumeCredit(); // Deduct one credit for this AI call
+    // Local Ollama calls are free — don't burn a paid credit for them.
+    if (provider !== 'ollama') void consumeCredit();
   }
 }
 

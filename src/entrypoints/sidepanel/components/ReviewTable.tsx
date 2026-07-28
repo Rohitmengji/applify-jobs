@@ -64,8 +64,12 @@ export function ReviewTable({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Filter bar */}
-      <div className="mx-3 mt-2 flex items-center gap-2">
+      <div className="mx-3 mt-2 flex items-center gap-2" role="search">
+        <label htmlFor="oca-field-filter" className="sr-only">
+          Filter fields by label
+        </label>
         <input
+          id="oca-field-filter"
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -74,7 +78,10 @@ export function ReviewTable({
         />
         {reviewCount > 0 && (
           <button
+            type="button"
             onClick={() => setOnlyReview(!onlyReview)}
+            aria-pressed={onlyReview}
+            aria-label={`${onlyReview ? 'Show all fields' : 'Show only'} ${reviewCount} field${reviewCount === 1 ? '' : 's'} that need review`}
             className={`shrink-0 rounded px-2 py-1 text-[10px] font-medium transition ${
               onlyReview
                 ? 'bg-amber-900/50 text-amber-300 border border-amber-600/50'
@@ -86,12 +93,19 @@ export function ReviewTable({
         )}
       </div>
       {reviewCount > 0 && !onlyReview && (
-        <div className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg bg-amber-950/50 border border-amber-600/40 px-3 py-1.5 text-[11px] text-amber-300">
+        <div
+          className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg bg-amber-950/50 border border-amber-600/40 px-3 py-1.5 text-[11px] text-amber-300"
+          role="status"
+        >
           <span className="font-bold">{reviewCount}</span> field{reviewCount > 1 ? 's' : ''} need
           review
         </div>
       )}
-      <ul className="flex-1 overflow-y-auto mt-1">
+      <ul
+        className="flex-1 overflow-y-auto mt-1"
+        role="list"
+        aria-label={`${displayed.length} detected field${displayed.length === 1 ? '' : 's'}`}
+      >
         {displayed.map((f) => {
           const label = f.signals.label || f.signals.ariaLabel || f.signals.placeholder || '';
           const isFreeText =

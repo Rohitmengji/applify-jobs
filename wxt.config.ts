@@ -31,13 +31,13 @@ export default defineConfig({
     // Auto-inject only on known ATS domains (atsHosts.ts) so the install-time prompt lists
     // recognizable job sites, not "all your data on all websites" (§21). Generic / self-
     // hosted career pages are handled on demand via activeTab + chrome.scripting when the
-    // user opens the panel there. Power users can opt into "run everywhere" by granting the
-    // optional broad permission below.
-    host_permissions: ['https://*/*', 'http://*/*'],
-    // Broad host access is required for form detection on ANY career site (internal pages,
-    // Typeform, custom ATS, etc.). Justified: the extension reads form fields to fill them.
-    // All data stays local — no external transmission. This is the same approach used by
-    // LastPass, Grammarly, Simplify Jobs, and every other form-fill extension.
+    // user opens the panel there. Power users can opt into "run everywhere" by granting
+    // the optional broad permission below at runtime (Settings → "Enable on all sites").
+    host_permissions: ATS_MATCH_PATTERNS,
+    // Runtime-optional broad access — requested by the user from Settings, revocable at
+    // any time. Keeps the install-time prompt tight while still letting power users run
+    // the passive observer on arbitrary career sites.
+    optional_host_permissions: ['https://*/*'],
     action: { default_title: 'OneClick Apply' },
     commands: {
       'fill-page': {

@@ -12,7 +12,7 @@ export interface UserRecord {
   creditsUsed: number;
   lastActive: string; // ISO timestamp
   hasOwnKey: boolean;
-  ownKeyProvider?: 'openai' | 'anthropic';
+  ownKeyProvider?: 'openai' | 'anthropic' | 'google' | 'ollama';
   ownKeyMasked?: string; // last 4 chars only, for admin display
   registeredAt: string; // ISO timestamp
   isActive: boolean;
@@ -25,7 +25,7 @@ export interface AdminConfig {
   defaultMonthlyCredits: number;
   /** Admin's shared API key (used for all users without their own key). */
   sharedApiKey: string;
-  sharedApiProvider: 'openai' | 'anthropic';
+  sharedApiProvider: 'openai' | 'anthropic' | 'google' | 'ollama';
   /** All registered users. */
   users: UserRecord[];
   /** Global kill switch — disable AI for all users. */
@@ -127,7 +127,7 @@ export async function setUserCredits(userId: string, credits: number): Promise<v
 /** Record that a user has provided their own API key. */
 export async function recordUserKey(
   userId: string,
-  provider: 'openai' | 'anthropic',
+  provider: 'openai' | 'anthropic' | 'google' | 'ollama',
   keyLast4: string,
 ): Promise<void> {
   const config = await getAdminConfig();
