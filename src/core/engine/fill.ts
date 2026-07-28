@@ -659,3 +659,136 @@ export function applyConfidenceOverlay(field: DetectedField): void {
     el.setAttribute('title', `OneClick Apply: ${field.source} (${Math.round(c * 100)}%)`);
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Undo — "Undo last fill" (churn-reduction #1). Single-level: the content script
+// snapshots each field's value immediately BEFORE a FILL/WIZARD step touches it, and
+// REVERT_FILL restores that snapshot. File inputs are intentionally excluded (removing
+// an attached résumé via JS is fragile and rarely what the user wants to undo).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Read a field's CURRENT on-page value, keyed the same way fillOne writes it. Best-effort:
+ *  used only to build the "before" snapshot for undo, never for fill-quality decisions. */
+export function snapshotFieldValue(field: DetectedField): string {
+  if (field.kind === 'file') return ''; // not snapshotted — see module comment above
+  const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+  if (!el) return '';
+
+  switch (field.kind) {
+    case 'text':
+    case 'email':
+    case 'url':
+    case 'number':
+    case 'tel':
+    case 'date':
+    case 'textarea':
+      if (
+        el.getAttribute('contenteditable') === 'true' &&
+        !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
+      ) {
+        return el.textContent ?? '';
+      }
+      return (el as HTMLInputElement | HTMLTextAreaElement).value ?? '';
+    case 'select-native':
+      return (el as HTMLSelectElement).value ?? '';
+    case 'select-custom':
+      // No generic "current selection" read exists for arbitrary custom dropdowns —
+      // the visible trigger text is the best available proxy.
+      return el.textContent?.trim() ?? '';
+    case 'checkbox':
+      return (el as HTMLInputElement).checked ? 'yes' : 'no';
+    case 'radio-group': {
+      if (!field.signals.name) return '';
+      const root = (el.getRootNode() as ParentNode) ?? document;
+      const checked = root.querySelector<HTMLInputElement>(
+        `input[type=radio][name="${cssEscape(field.signals.name)}"]:checked`,
+      );
+      return checked?.value ?? '';
+    }
+    default:
+      return '';
+  }
+}
+
+/**
+ * Restore a field to a previously-snapshotted value. Unlike fillOne, an empty/no-longer-
+ * matching `before` value is NOT an error — it means "clear this field back to blank",
+ * so radios get unchecked, selects reset to their first (placeholder) option, etc.
+ */
+export async function revertFieldValue(
+  field: DetectedField,
+  before: string,
+  override?: (f: DetectedField, value: string) => Promise<boolean>,
+): Promise<void> {
+  if (field.kind === 'file') return; // never touched by undo
+
+  const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+  if (!el) throw new Error('element gone (re-render?)');
+
+  if (override) {
+    const handled = await override({ ...field, value: before }, before).catch(() => false);
+    if (handled) return;
+  }
+
+  switch (field.kind) {
+    case 'text':
+    case 'email':
+    case 'url':
+    case 'number':
+    case 'tel':
+    case 'date':
+    case 'textarea': {
+      if (
+        el.getAttribute('contenteditable') === 'true' &&
+        !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
+      ) {
+        setContentEditable(el, before);
+      } else {
+        setReactInputValue(el as HTMLInputElement | HTMLTextAreaElement, before);
+      }
+      break;
+    }
+    case 'checkbox':
+      setCheckbox(
+        el as HTMLInputElement,
+        ['yes', 'true', '1', 'on'].includes(before.toLowerCase()),
+      );
+      break;
+    case 'radio-group': {
+      if (!field.signals.name) break;
+      const root = (el.getRootNode() as ParentNode) ?? document;
+      if (before) {
+        setRadioGroup(field.signals.name, before, root);
+      } else {
+        // Nothing was selected before the fill touched this group — uncheck it entirely.
+        const escaped = cssEscape(field.signals.name);
+        root
+          .querySelectorAll<HTMLInputElement>(`input[type=radio][name="${escaped}"]`)
+          .forEach((r) => {
+            if (r.checked) {
+              r.checked = false;
+              r.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          });
+      }
+      break;
+    }
+    case 'select-native': {
+      const sel = el as HTMLSelectElement;
+      if (before && setNativeSelect(sel, before)) break;
+      // Empty/unmatched "before" → reset to the select's own first (usually blank/
+      // placeholder) option rather than leaving the filled value in place.
+      if (sel.options.length > 0) {
+        sel.selectedIndex = 0;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      break;
+    }
+    case 'select-custom':
+      // Best-effort only — arbitrary custom dropdowns rarely expose a reliable "clear".
+      if (before) await setCustomDropdown(el, before).catch(() => {});
+      break;
+    default:
+      break;
+  }
+}

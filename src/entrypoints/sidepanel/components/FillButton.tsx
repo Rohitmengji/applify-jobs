@@ -2,20 +2,24 @@ interface Props {
   busy: boolean;
   hasFields: boolean;
   multiStep: boolean;
+  canUndo?: boolean;
   onFill: () => void;
   onFillAndNext: () => void;
   onNext: () => void;
   onRun: () => void;
+  onUndo?: () => void;
 }
 
 export function FillButton({
   busy,
   hasFields,
   multiStep,
+  canUndo = false,
   onFill,
   onFillAndNext,
   onNext,
   onRun,
+  onUndo,
 }: Props) {
   return (
     <div className="space-y-1.5 border-t border-slate-700/50 bg-slate-900/80 p-3">
@@ -35,6 +39,17 @@ export function FillButton({
         >
           Fill & Next →
         </button>
+        {canUndo && onUndo && (
+          <button
+            onClick={onUndo}
+            disabled={busy}
+            title="Undo the last fill — restores every field it touched to its previous value"
+            aria-label="Undo last fill"
+            className="shrink-0 rounded-xl border border-slate-600 bg-slate-800 px-3 py-2 text-sm font-bold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+          >
+            ↶ Undo
+          </button>
+        )}
       </div>
 
       {multiStep && (

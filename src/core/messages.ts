@@ -9,6 +9,7 @@ export type ToContent =
   | { type: 'FILL_FILE'; uid: string; filename: string; mime: string; b64: string }
   | { type: 'FILL_AND_NEXT' } // fill current step + click Next (generic, no adapter needed)
   | { type: 'FILL_SECTIONS' } // fill repeatable Work Experience / Education sections
+  | { type: 'REVERT_FILL' } // undo the most recent FILL/FILL_AND_NEXT/WIZARD_NEXT batch
   | { type: 'GET_PAGE_INFO' } // extract company + role from the page
   | { type: 'WIZARD_NEXT' } // advance one step
   | { type: 'WIZARD_RUN' } // run to the review step
@@ -34,6 +35,7 @@ export type FromContent =
       eduFound: boolean;
     }
   | { type: 'VERIFY_RESULT'; mismatches: { uid: string; expected: string; actual: string }[] }
+  | { type: 'REVERT_RESULT'; reverted: number; skipped: number }
   | { type: 'PONG' };
 
 // --- side panel  →  background (LLM work) -------------------------------
@@ -71,6 +73,7 @@ type ContentResponseMap = {
   FILL: Extract<FromContent, { type: 'FIELD_FILLED' }>;
   FILL_FILE: Extract<FromContent, { type: 'FIELD_FILLED' }>;
   FILL_SECTIONS: Extract<FromContent, { type: 'SECTIONS_RESULT' }>;
+  REVERT_FILL: Extract<FromContent, { type: 'REVERT_RESULT' }>;
   GET_PAGE_INFO: Extract<FromContent, { type: 'PAGE_INFO' }>;
   VERIFY: Extract<FromContent, { type: 'VERIFY_RESULT' }>;
   PING: Extract<FromContent, { type: 'PONG' }>;

@@ -8,12 +8,14 @@ import {
   setDate,
   coerceValueForField,
   extractNumber,
+  snapshotFieldValue,
+  revertFieldValue,
 } from '@/core/engine/fill';
 import type { DetectedField, FieldKind, FieldSignals } from '@/core/types';
 
-function fld(kind: FieldKind, signals: Partial<FieldSignals> = {}): DetectedField {
+function fld(kind: FieldKind, signals: Partial<FieldSignals> = {}, uid = 'x'): DetectedField {
   return {
-    uid: 'x',
+    uid,
     kind,
     signals: {
       label: '',
@@ -213,5 +215,91 @@ describe('setCheckbox', () => {
     expect(c.checked).toBe(true);
     setCheckbox(c, false);
     expect(c.checked).toBe(false);
+  });
+});
+
+describe('snapshotFieldValue / revertFieldValue (undo last fill)', () => {
+  it('snapshots and reverts a text input', async () => {
+    const i = document.createElement('input');
+    i.type = 'text';
+    i.value = 'Ada';
+    i.setAttribute('data-oca-uid', 'a1');
+    document.body.append(i);
+
+    const f = fld('text', {}, 'a1');
+    const before = snapshotFieldValue(f);
+    expect(before).toBe('Ada');
+
+    setReactInputValue(i, 'Grace'); // simulate the fill overwriting it
+    expect(i.value).toBe('Grace');
+
+    await revertFieldValue(f, before);
+    expect(i.value).toBe('Ada');
+  });
+
+  it('reverts a checkbox back to unchecked', async () => {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.setAttribute('data-oca-uid', 'c1');
+    document.body.append(c);
+
+    const f = fld('checkbox', {}, 'c1');
+    const before = snapshotFieldValue(f); // unchecked → 'no'
+    setCheckbox(c, true);
+    expect(c.checked).toBe(true);
+
+    await revertFieldValue(f, before);
+    expect(c.checked).toBe(false);
+  });
+
+  it('reverts a radio group to "nothing selected" when before was empty', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `
+      <input type="radio" name="wa" value="yes" data-oca-uid="r1" />
+      <input type="radio" name="wa" value="no" data-oca-uid="r1" />
+    `;
+    document.body.append(root);
+    const radios = root.querySelectorAll<HTMLInputElement>('input[name="wa"]');
+
+    const f = fld('radio-group', { name: 'wa' }, 'r1');
+    const before = snapshotFieldValue(f); // nothing checked yet
+    expect(before).toBe('');
+
+    setRadioGroup('wa', 'yes', root);
+    expect(radios[0].checked).toBe(true);
+
+    await revertFieldValue(f, before);
+    expect(radios[0].checked).toBe(false);
+    expect(radios[1].checked).toBe(false);
+  });
+
+  it('reverts a native select to its first option when before was empty', async () => {
+    const sel = document.createElement('select');
+    sel.innerHTML = `
+      <option value="">-- select --</option>
+      <option value="us">United States</option>
+      <option value="ca">Canada</option>
+    `;
+    sel.setAttribute('data-oca-uid', 's1');
+    document.body.append(sel);
+
+    const f = fld('select-native', {}, 's1');
+    const before = snapshotFieldValue(f); // '' — nothing selected
+    setNativeSelect(sel, 'ca');
+    expect(sel.value).toBe('ca');
+
+    await revertFieldValue(f, before);
+    expect(sel.value).toBe('');
+  });
+
+  it('never touches file inputs', async () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.setAttribute('data-oca-uid', 'file1');
+    document.body.append(input);
+
+    const f = fld('file', {}, 'file1');
+    expect(snapshotFieldValue(f)).toBe('');
+    await expect(revertFieldValue(f, '')).resolves.toBeUndefined();
   });
 });
