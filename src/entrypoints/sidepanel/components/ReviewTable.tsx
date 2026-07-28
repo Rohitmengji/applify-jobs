@@ -11,7 +11,7 @@ interface Props {
   threshold: number;
   answerBank: SavedAnswer[];
   onChange: (uid: string, value: string) => void;
-  onCommit?: (field: DetectedField, value: string) => void;
+  onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
   onDraft: (field: DetectedField) => void;
   onSaveAnswer?: (question: string, answer: string) => void;
 }

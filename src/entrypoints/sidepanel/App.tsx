@@ -1034,18 +1034,20 @@ export function App() {
   // Protected/blank/search fields are filtered inside learnableEntries. Wizard steps are
   // covered too: an edit on step 1 is saved on blur, before the user ever advances.
   const onCommit = useCallback(
-    async (field: DetectedField, value: string) => {
+    async (field: DetectedField, value: string): Promise<boolean> => {
       const v = (value ?? '').trim();
-      if (!v) return;
-      if (committedRef.current.get(field.uid) === v) return; // already saved this exact value
+      if (!v) return false;
+      if (committedRef.current.get(field.uid) === v) return false; // already saved this exact value
       committedRef.current.set(field.uid, v);
 
       const edited: DetectedField = { ...field, value: v, source: 'manual' };
+      let learned = false;
       try {
         const entries = learnableEntries([edited]);
         if (entries.length) {
           await recordLearned(entries, adapterId);
           setLearnedCount(await countLearned()); // reflect the newly-remembered answer live
+          learned = true;
         }
       } catch {
         /* non-critical */
@@ -1065,7 +1067,9 @@ export function App() {
       // store, not the answer bank). saveToAnswerBank de-dups by question.
       if (isFreeText && label.length >= 5 && v.length >= 15) {
         await saveToAnswerBank(label, v);
+        learned = true;
       }
+      return learned;
     },
     [adapterId, saveToAnswerBank],
   );

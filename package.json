@@ -6,7 +6,7 @@
   "description": "A Manifest V3 Chrome extension that fills job application forms across every major ATS with one click — human-in-the-loop.",
   "packageManager": "pnpm@11.9.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
     "dev": "wxt",
