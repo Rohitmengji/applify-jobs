@@ -506,7 +506,9 @@ Shortcuts do not fire while an input has focus. Screen-reader focus follows keyb
 
 ### F-16 · Critical answers — knockout question safety net
 
-**Impact:** ★★★★★ · **Size:** M
+**Impact:** ★★★★★ · **Size:** M · **Status:** 🟡 rule 1 shipped — protected questions are
+never drafted, batched or banked. The Critical answers profile section, the cross-application
+consistency check and the fifth review tier are still to do.
 
 **Problem:** Research is unambiguous: a knockout question is the only place an ATS truly
 auto-rejects you. Everything else is ranking. That makes a wrong-but-plausible autofill on
