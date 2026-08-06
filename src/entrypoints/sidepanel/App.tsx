@@ -14,7 +14,15 @@ import {
 } from '@/core/storage/appTracker';
 import { recordFillStats } from '@/core/storage/fillStats';
 import { logActivity } from '@/core/storage/activityLog';
-import { saveFillProgress, loadFillProgress, clearFillProgress } from '@/core/storage/fillProgress';
+import {
+  saveFillProgress,
+  loadFillProgress,
+  clearFillProgress,
+  addReviewItems,
+  getReviewItems,
+  resolveReviewItem,
+  type ReviewItem,
+} from '@/core/storage/fillProgress';
 import {
   getVariants,
   switchVariant,
@@ -113,6 +121,22 @@ export function App() {
     eduFound: boolean;
   } | null>(null);
   const locked = busy || isRunning;
+
+  // Fields flagged on earlier wizard steps, surfaced once the run halts at review.
+  const [crossStep, setCrossStep] = useState<ReviewItem[]>([]);
+  useEffect(() => {
+    if (status?.phase !== 'review' || !pendingSubmit?.url) return;
+    void getReviewItems(pendingSubmit.url).then(setCrossStep);
+  }, [status?.phase, pendingSubmit?.url]);
+
+  const dismissCrossStep = useCallback(
+    async (uid: string) => {
+      if (!pendingSubmit?.url) return;
+      await resolveReviewItem(pendingSubmit.url, uid);
+      setCrossStep((prev) => prev.filter((r) => r.uid !== uid));
+    },
+    [pendingSubmit?.url],
+  );
 
   // Generated output lives inside the collapsed tools drawer — open it so it isn't hidden.
   useEffect(() => {
@@ -825,6 +849,29 @@ export function App() {
           });
           setPendingSubmit({ url: info.url, label: `${info.role} — ${info.company}` });
           setSubmitted(false);
+
+          // Carry this step's uncertain fields forward. By the time the wizard reaches the
+          // review screen these rows are off-screen, and an unreviewed wrong value is the
+          // one failure the human-in-the-loop promise is supposed to prevent.
+          const step = status && 'step' in status ? status.step : 0;
+          await addReviewItems(
+            info.url,
+            fields
+              .filter((f) => f.value && !isSensitiveField(f))
+              .filter((f) => {
+                const tier = fillTier(f, threshold);
+                // Anything the user typed or confirmed is theirs already.
+                if (f.source === 'manual') return false;
+                return tier === 'input' || tier === 'check' || f.source === 'llm';
+              })
+              .map((f) => ({
+                uid: f.uid,
+                label: questionText(f),
+                value: f.value as string,
+                step,
+                source: f.source,
+              })),
+          );
           // Record field success rates for this fill session
           const totalFields = fields.filter((f) => f.kind !== 'file').length;
           const mapped = fields.filter((f) => f.mappedKey != null).length;
@@ -1377,6 +1424,42 @@ export function App() {
             <span className="text-green-400">✓</span> Reached the review step — check the page and
             submit.
           </div>
+        )}
+        {status?.phase === 'review' && crossStep.length > 0 && (
+          <section
+            role="region"
+            aria-label="Before you submit"
+            className="mx-3 mt-2 rounded-lg border border-amber-700/50 bg-amber-950/25 px-3 py-2"
+          >
+            <h2 className="text-[11px] font-semibold text-amber-300">
+              Before you submit — {crossStep.length} {crossStep.length === 1 ? 'answer' : 'answers'}{' '}
+              worth a look
+            </h2>
+            <p className="mt-0.5 text-[10px] text-amber-400/80">
+              Filled on earlier steps, so they are no longer on screen. Anything you typed yourself
+              is not listed.
+            </p>
+            <ul className="mt-1.5 space-y-1.5">
+              {crossStep.map((r) => (
+                <li key={r.uid} className="text-[10px] leading-tight">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-slate-400">
+                      {r.label}
+                      <span className="ml-1 text-slate-600">· step {r.step + 1}</span>
+                    </span>
+                    <button
+                      onClick={() => void dismissCrossStep(r.uid)}
+                      aria-label={`Mark "${r.label}" as checked`}
+                      className="shrink-0 text-slate-500 transition hover:text-slate-300"
+                    >
+                      ✓
+                    </button>
+                  </div>
+                  <div className="text-slate-200 break-words">{r.value}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {status?.phase === 'stopped' && (
           <div className="mx-3 mt-2 rounded-lg border border-amber-700/50 bg-amber-900/30 px-3 py-2 text-[11px] text-amber-300">
