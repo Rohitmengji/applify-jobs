@@ -344,7 +344,7 @@ guarantee.
 
 ### T-11 · Fixture-or-cut the untested adapters
 
-**Priority:** P0 · **Size:** L · **Gap:** T1
+**Priority:** P0 · **Size:** L · **Gap:** T1 · **Status:** ✅ done — 14 cut, 12 kept, all fixtured
 
 **Files:** `src/core/engine/adapters/*`, `src/tests/fixtures/`, `scripts/check-fixtures.mjs`
 
@@ -382,7 +382,7 @@ not a claim worth making if a third of them might mis-fill.
 
 ### T-12 · Cross-step review summary
 
-**Priority:** P0 · **Size:** L · **Gap:** not in Part 4 — new finding
+**Priority:** P0 · **Size:** L · **Gap:** not in Part 4 — new finding · **Status:** ✅ done
 
 **Files:** `src/core/engine/wizard.ts`, `src/entrypoints/sidepanel/App.tsx`,
 `src/core/storage/fillProgress.ts`
@@ -475,7 +475,7 @@ trusted. Point 2 must not assume it.
 
 ### T-15 · Snapshot submitted values in the application tracker
 
-**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding
+**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** ✅ done
 
 **Files:** `src/core/storage/appTracker.ts` (Dexie v3 migration),
 `src/entrypoints/options/sections/ApplicationsSection.tsx`
@@ -498,7 +498,8 @@ for new applications, absent-but-non-breaking for old ones. Wipe (T-04) clears i
 
 ### T-16 · Make the fixture-based E2E suite blocking
 
-**Priority:** P1 · **Size:** M · **Gaps:** T7, review question 32
+**Priority:** P1 · **Size:** M · **Gaps:** T7, review question 32 · **Status:** ✅ done — whole
+suite made required; no split needed, every spec was already fixture-served
 
 **Files:** `.github/workflows/ci.yml`, `e2e/`
 

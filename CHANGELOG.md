@@ -12,6 +12,10 @@ place.
 
 ### Added
 
+- **Before you submit** — a cross-step summary in the side panel listing every uncertain or
+  AI-drafted answer filled on earlier wizard steps, which the review table could not show.
+- **What you submitted** — the application tracker now snapshots the label/value pairs that
+  were actually filled, merged across wizard steps. Protected fields are never recorded.
 - **Delete all my data** (Settings → Danger zone). Clears both extension storage areas and
   drops the IndexedDB database in one irreversible action, with a backup offered first.
 - Explicit `content_security_policy` in the manifest, plus a post-build check that fails if it
@@ -50,6 +54,9 @@ place.
 
 ### Removed
 
+- Fourteen adapters whose only behaviour was a `name` attribute lookup table the generic
+  matcher now handles unaided (26 → 12). `check-fixtures.mjs` now fails the build if any
+  remaining adapter lacks a fixture.
 - `src/entrypoints/admin/`, `adminConfig`, `credits` (~1,700 lines). Bundle 3.47 MB → 3.3 MB.
 
 ## [0.3.0]
