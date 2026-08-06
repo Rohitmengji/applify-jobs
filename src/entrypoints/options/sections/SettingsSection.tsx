@@ -184,6 +184,11 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
 
   return (
     <Section title="Settings" description="Engine behavior and optional AI assist.">
+      <p className="text-xs text-slate-500">
+        The toggles and threshold below are part of your profile — click <b>Save profile</b> at the
+        bottom to keep them. AI provider details and the site-access toggle save the moment you
+        change them.
+      </p>
       <Toggle
         checked={s.llmEnabled}
         onChange={(v) => setS({ llmEnabled: v })}

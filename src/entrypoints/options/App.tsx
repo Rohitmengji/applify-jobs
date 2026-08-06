@@ -61,6 +61,14 @@ export function App() {
   const [active, setActive] = useState('personal');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  // Separate from `saved`, which tracks "no unsaved changes" and gates the unload guard.
+  // This one is the transient confirmation and has to clear itself without re-arming that guard.
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const t = setTimeout(() => setSavedAt(null), 3000);
+    return () => clearTimeout(t);
+  }, [savedAt]);
   const [info, setInfo] = useState('');
   const [variants, setVariants] = useState<ProfileVariant[]>([]);
   const [activeVariant, setActiveVariant] = useState<string | null>(null);
@@ -129,6 +137,7 @@ export function App() {
     setErrors([]);
     await saveProfile(res.data);
     setSaved(true);
+    setSavedAt(Date.now());
   }, [draft]);
 
   const exportJson = useCallback(() => {
@@ -161,6 +170,7 @@ export function App() {
       setDraft(res.data);
       await saveProfile(res.data);
       setSaved(true);
+      setSavedAt(Date.now());
     } catch (e) {
       setErrors([`Import failed: ${String(e)}`]);
     }
@@ -436,8 +446,22 @@ export function App() {
             <Button variant="ghost" onClick={importFromResume}>
               Import from résumé
             </Button>
-            {saved && <span className="text-sm text-green-600">Saved ✓</span>}
-            {info && <span className="text-sm text-indigo-600">{info}</span>}
+            {/* Always mounted: a live region inserted at the same time as its text is
+              unreliably announced. */}
+            <span role="status" aria-live="polite" className="text-sm">
+              {savedAt !== null && (
+                <span className="text-green-400">
+                  Saved ✓{' '}
+                  <span className="text-slate-400">
+                    {new Date(savedAt).toLocaleTimeString(undefined, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </span>
+              )}
+              {info && <span className="text-indigo-400">{info}</span>}
+            </span>
           </div>
         </main>
       </div>
