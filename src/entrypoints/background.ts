@@ -1,5 +1,5 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import { getProfile, saveProfile } from '@/core/storage/profileStore';
+import { getProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
 import { recordLearned } from '@/core/storage/learnStore';
 import {
@@ -10,7 +10,7 @@ import {
   tailorResumeWithLLM,
   testLLM,
 } from '@/core/llm/client';
-import { findAnswer, findDuplicateAnswer } from '@/core/llm/answerBank';
+import { findAnswer, rememberAnswer } from '@/core/llm/answerBank';
 import type { ToBackground, FromBackground, FromContent } from '@/core/messages';
 
 // base64-encode a File, chunked to avoid the call-stack limit on large résumés (§25).
@@ -45,10 +45,6 @@ export default defineBackground(() => {
   // Prune app tracker entries older than 1 year on startup (non-blocking, best-effort).
   // A failed prune costs disk, not correctness, and retries on the next startup.
   import('@/core/storage/appTracker').then((m) => m.pruneOldApplications()).catch(() => {});
-
-  // Serialize answer-bank auto-saves so concurrent LLM draft responses can't overwrite
-  // each other's profile writes (same pattern as learnStore.ts writeChain).
-  let answerSaveChain: Promise<void> = Promise.resolve();
 
   // --- Service worker keep-alive for long LLM calls ---
   // MV3 service workers are killed after 30s of inactivity. LLM calls (résumé tailoring,
@@ -265,34 +261,12 @@ export default defineBackground(() => {
               if (!answer) error = 'The AI returned an empty answer — try again.';
               if (answer) {
                 source = 'llm';
-                // Auto-save LLM-drafted answers to the answer bank so the same question
-                // never hits the LLM again. Strip field-type prefixes the side panel adds.
-                // Serialized via answerSaveChain to prevent concurrent write races.
+                // Auto-save LLM-drafted answers so the same question never hits the LLM
+                // again. Strip the field-type prefix the side panel adds. Awaited, not
+                // fire-and-forget: the response keeps the worker alive, so finishing the
+                // write here is what stops MV3 killing it mid-save.
                 const rawQ = msg.question.replace(/^\[FIELD TYPE:[^\]]*\]\s*/g, '').trim();
-                if (rawQ.length >= 10 && answer.length >= 10) {
-                  const draftAnswer = answer;
-                  const run = answerSaveChain.then(async () => {
-                    const freshProfile = await getProfile();
-                    const dup = findDuplicateAnswer(rawQ, freshProfile.answerBank, 0.85);
-                    const exactMatch = freshProfile.answerBank.some(
-                      (a) => a.questionPattern.toLowerCase() === rawQ.toLowerCase(),
-                    );
-                    if (!exactMatch && !dup) {
-                      const entry = {
-                        id: crypto.randomUUID(),
-                        questionPattern: rawQ,
-                        answer: draftAnswer,
-                        tags: ['auto-saved'] as string[],
-                      };
-                      const updated = {
-                        ...freshProfile,
-                        answerBank: [...freshProfile.answerBank, entry],
-                      };
-                      await saveProfile(updated);
-                    }
-                  });
-                  answerSaveChain = run.catch(() => {}); // keep the chain alive even if one write fails
-                }
+                await rememberAnswer(rawQ, answer);
               }
             } catch (e) {
               error = e instanceof Error ? e.message : String(e);

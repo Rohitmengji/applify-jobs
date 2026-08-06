@@ -5,7 +5,13 @@ import {
   resumeExtractSystemPrompt,
   PROFILE_KEYS,
 } from './prompts';
-import { llmLimiter, checkDailyBudget, recordDailyCall } from './rateLimiter';
+import {
+  llmLimiter,
+  checkDailyBudget,
+  recordDailyCall,
+  restoreLimiterWindow,
+  persistLimiterWindow,
+} from './rateLimiter';
 import { getCachedMappings, setCachedMappings, deduplicateBatch } from './cache';
 import { recordLlmCall } from '../storage/llmUsage';
 
@@ -126,10 +132,12 @@ async function callLLM(
   maxTokens = 1024,
   tier: ModelTier = 'default',
 ): Promise<string> {
+  await restoreLimiterWindow();
   if (!llmLimiter.tryAcquire()) {
     const retry = Math.ceil(llmLimiter.retryAfterMs() / 1000);
     throw new Error(`Rate limited — too many AI calls. Try again in ${retry}s.`);
   }
+  void persistLimiterWindow();
   if (!(await checkDailyBudget())) {
     throw new Error('Daily AI call budget reached. Restart your browser to reset.');
   }
