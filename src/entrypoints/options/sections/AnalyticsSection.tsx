@@ -65,7 +65,7 @@ export function AnalyticsSection() {
   const dayCounts: number[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(now - i * 24 * 60 * 60 * 1000);
-    const label = d.toLocaleDateString('en', { weekday: 'short' });
+    const label = d.toLocaleDateString(undefined, { weekday: 'short' });
     dayLabels.push(label);
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const dayEnd = dayStart + 24 * 60 * 60 * 1000;
@@ -300,7 +300,7 @@ export function AnalyticsSection() {
                           />
                         </div>
                         <span className="text-[8px] text-slate-500 mt-0.5">
-                          {new Date(d.date).toLocaleDateString('en', { weekday: 'narrow' })}
+                          {new Date(d.date).toLocaleDateString(undefined, { weekday: 'narrow' })}
                         </span>
                       </div>
                     );
