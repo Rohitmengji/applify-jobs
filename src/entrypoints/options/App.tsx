@@ -436,7 +436,11 @@ export function App() {
           )}
 
           {errors.length > 0 && (
-            <ul className="rounded-md border border-red-700/50 bg-red-900/30 p-3 text-xs text-red-300">
+            <ul
+              role="alert"
+              aria-live="assertive"
+              className="rounded-md border border-red-700/50 bg-red-900/30 p-3 text-xs text-red-300"
+            >
               {errors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}

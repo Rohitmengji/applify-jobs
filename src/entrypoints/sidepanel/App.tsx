@@ -1462,7 +1462,11 @@ export function App() {
           </section>
         )}
         {status?.phase === 'stopped' && (
-          <div className="mx-3 mt-2 rounded-lg border border-amber-700/50 bg-amber-900/30 px-3 py-2 text-[11px] text-amber-300">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-3 mt-2 rounded-lg border border-amber-700/50 bg-amber-900/30 px-3 py-2 text-[11px] text-amber-300"
+          >
             <div className="font-medium">⏹ Stopped</div>
             <div className="mt-0.5 text-amber-400/90">
               Nothing further was filled or advanced. What was already filled is still on the page —
@@ -1471,7 +1475,11 @@ export function App() {
           </div>
         )}
         {status?.phase === 'error' && (
-          <div className="mx-3 mt-2 rounded-lg bg-red-900/30 border border-red-700/50 px-3 py-2 text-[11px] text-red-300">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mx-3 mt-2 rounded-lg bg-red-900/30 border border-red-700/50 px-3 py-2 text-[11px] text-red-300"
+          >
             <div className="font-medium">Multi-step run stopped</div>
             <div className="mt-0.5 text-red-400">{wizardErrorHelp(status.message)}</div>
           </div>
@@ -1624,14 +1632,14 @@ export function App() {
                 <button
                   onClick={genCoverLetter}
                   disabled={locked}
-                  className="flex-1 rounded-lg border border-purple-500/40 bg-purple-950/60 px-2 py-1.5 text-[10px] font-semibold text-purple-200 transition hover:bg-purple-900/60 disabled:opacity-50"
+                  className="flex-1 rounded-lg border border-purple-500/40 bg-purple-950/60 px-2 py-1.5 text-[10px] font-semibold text-purple-200 transition hover:bg-purple-900/60 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {busy ? '...' : '✨ Cover Letter'}
                 </button>
                 <button
                   onClick={tailorResume}
                   disabled={locked || tailorBusy}
-                  className="flex-1 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-900/60 disabled:opacity-50"
+                  className="flex-1 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-900/60 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {tailorBusy ? '...' : '📄 Tailor Résumé'}
                 </button>
@@ -1722,7 +1730,7 @@ export function App() {
                     <button
                       onClick={attachTailored}
                       disabled={locked}
-                      className="rounded-md bg-sky-700 px-2 py-1 text-[10px] font-medium text-white transition hover:brightness-110 disabled:opacity-50"
+                      className="rounded-md bg-sky-700 px-2 py-1 text-[10px] font-medium text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       📎 Attach
                     </button>
@@ -1797,7 +1805,7 @@ export function App() {
               <button
                 onClick={draftAllAnswers}
                 disabled={locked}
-                className="w-full rounded-lg border border-indigo-500/40 bg-indigo-950/60 px-3 py-2 text-[12px] font-semibold text-indigo-200 transition hover:bg-indigo-900/60 disabled:opacity-50"
+                className="w-full rounded-lg border border-indigo-500/40 bg-indigo-950/60 px-3 py-2 text-[12px] font-semibold text-indigo-200 transition hover:bg-indigo-900/60 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? '⏳ Drafting…' : '🚀 Draft All with AI'}
               </button>

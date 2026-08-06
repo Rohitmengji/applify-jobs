@@ -190,7 +190,7 @@ export function FieldRow({
         <button
           onClick={draft}
           disabled={drafting}
-          className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm disabled:opacity-50"
+          className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
         >
           {drafting ? '⏳ Generating…' : '✨ Generate Cover Letter from Job Description'}
         </button>
@@ -199,7 +199,7 @@ export function FieldRow({
         <button
           onClick={draft}
           disabled={drafting}
-          className="self-start rounded-md border border-purple-600/40 bg-purple-950/50 px-2 py-1 text-[11px] font-medium text-purple-300 transition hover:bg-purple-900/50 disabled:opacity-50"
+          className="self-start rounded-md border border-purple-600/40 bg-purple-950/50 px-2 py-1 text-[11px] font-medium text-purple-300 transition hover:bg-purple-900/50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {drafting ? '⏳ Drafting…' : '✨ Draft with AI'}
         </button>

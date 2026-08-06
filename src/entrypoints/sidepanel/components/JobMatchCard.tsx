@@ -16,7 +16,7 @@ export function JobMatchCard({ analysis, loading, onAnalyze }: Props) {
         <button
           onClick={onAnalyze}
           disabled={loading}
-          className="w-full rounded-lg border border-emerald-600/50 bg-emerald-950/60 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-900/60 disabled:opacity-50"
+          className="w-full rounded-lg border border-emerald-600/50 bg-emerald-950/60 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-900/60 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? '\u23F3 Analyzing...' : '\u{1F4CA} Analyze Job Match'}
         </button>

@@ -132,7 +132,7 @@ export function ReportBug({
         <button
           onClick={captureScreenshot}
           disabled={capturing}
-          className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+          className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {screenshot ? '✓ Screenshot taken' : capturing ? '📸...' : '📸 Auto-capture'}
         </button>

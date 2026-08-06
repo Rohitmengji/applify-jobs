@@ -1106,7 +1106,7 @@ function LearnedEntriesViewer() {
         <button
           onClick={forgetShown}
           disabled={bulkBusy}
-          className="mb-2 rounded border border-red-700/50 bg-red-950/40 px-2.5 py-1 text-[10px] font-medium text-red-300 transition hover:bg-red-900/40 disabled:opacity-50"
+          className="mb-2 rounded border border-red-700/50 bg-red-950/40 px-2.5 py-1 text-[10px] font-medium text-red-300 transition hover:bg-red-900/40 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {bulkBusy ? 'Forgetting…' : `Forget all ${filtered.length} shown`}
         </button>
