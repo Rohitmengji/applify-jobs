@@ -52,6 +52,31 @@ Only two things ever leave your browser, and only when you initiate them:
 The extension **never submits an application for you.** It stops at the review step; you
 review every field and submit yourself.
 
+## Deleting your data
+
+Settings → **Danger zone** → **Delete all my data** removes everything in one action:
+profile and every saved variant, résumés and cover letters, remembered answers, saved
+answers, application history, activity and usage logs, bug reports, and your AI key. Both
+extension storage areas are cleared wholesale and the IndexedDB database is dropped, so
+nothing survives — including data written by a feature added after this policy was
+written. It is irreversible, so the same panel offers a JSON backup first.
+
+Uninstalling the extension also removes everything, because there is nothing stored
+anywhere else.
+
+## How your data is protected at rest
+
+Stored data is not separately encrypted by the extension, and this is deliberate. Chrome
+isolates extension storage so other extensions and web pages cannot read it, and the
+underlying disk is covered by your operating system's own encryption (FileVault,
+BitLocker, or the equivalent). An extra passphrase would add a prompt on every browser
+restart while defending only against an attacker who already has code execution or
+physical disk access on your machine — at which point that attacker can capture the
+passphrase too. If you share a computer, use separate OS user accounts or Chrome profiles.
+
+Your AI provider key is stored the same way. It is only ever read by the background
+service worker and is never exposed to a web page, a content script, or any job site.
+
 ## Contact
 
 Questions: rohit.mengji@employinc.com

@@ -10,6 +10,7 @@ import {
 } from '@/core/storage/credits';
 import { getUserId } from '@/core/storage/credits';
 import { recordUserKey } from '@/core/storage/adminConfig';
+import { wipeAllData } from '@/core/storage/wipe';
 import { sendTypedToBackground } from '@/core/messages';
 import { Section, Field, TextInput, Toggle, Button, type SectionProps } from '../components/ui';
 
@@ -147,6 +148,19 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     void getCreditConfig().then((c) => setCreditLimit(c.monthlyLimit));
     void getCreditUsage().then((u) => setCreditsUsed(u.used));
   }, []);
+
+  // Wholesale delete — two-step, because it is the one action here with no recovery path.
+  const [wiping, setWiping] = useState(false);
+  const [wipeConfirm, setWipeConfirm] = useState('');
+  const downloadBackup = () => {
+    const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'oneclick-apply-profile.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Optional broad host permission — lets the passive observer run on ANY career site
   // (not just the enumerated ATS list). Requested at runtime, revocable at any time.
@@ -457,6 +471,60 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         you typed and anything that differs from your profile are kept.
       </p>
       {pruneResult && <p className="text-xs text-teal-400">{pruneResult}</p>}
+
+      <h3 className="pt-6 text-sm font-semibold text-red-400">Danger zone</h3>
+      <div className="rounded-lg border border-red-900/60 bg-red-950/20 p-3 space-y-3">
+        <p className="text-xs text-slate-400">
+          Deletes everything stored on this device: your profile and every variant, résumés and
+          cover letters, remembered answers, saved answers, application history, activity and usage
+          logs, bug reports, and your AI key. It cannot be undone, and there is no copy anywhere
+          else — nothing is synced to a server.
+        </p>
+        <Button onClick={downloadBackup}>Download a backup first</Button>
+        {!wiping ? (
+          <div>
+            <Button variant="danger" onClick={() => setWiping(true)}>
+              Delete all my data…
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <label htmlFor="oca-wipe-confirm" className="block text-xs text-slate-300">
+              Type <code className="rounded bg-slate-800 px-1">DELETE</code> to confirm.
+            </label>
+            <input
+              id="oca-wipe-confirm"
+              value={wipeConfirm}
+              onChange={(e) => setWipeConfirm(e.target.value)}
+              autoComplete="off"
+              className="w-48 rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="danger"
+                disabled={wipeConfirm !== 'DELETE'}
+                onClick={async () => {
+                  await wipeAllData();
+                  // Everything this page is holding is now gone; reload so the user lands
+                  // on genuine first-run state rather than a stale in-memory draft.
+                  location.reload();
+                }}
+              >
+                Delete everything
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setWiping(false);
+                  setWipeConfirm('');
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
     </Section>
   );
 }
