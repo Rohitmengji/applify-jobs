@@ -8,6 +8,7 @@ import {
   extractResumeWithLLM,
   generateCoverLetter,
   tailorResumeWithLLM,
+  testLLM,
 } from '@/core/llm/client';
 import { findAnswer, findDuplicateAnswer } from '@/core/llm/answerBank';
 import type { ToBackground, FromBackground, FromContent } from '@/core/messages';
@@ -32,6 +33,7 @@ const HANDLED = new Set<ToBackground['type']>([
   'LLM_EXTRACT_RESUME',
   'LLM_COVER_LETTER',
   'LLM_TAILOR_RESUME',
+  'LLM_TEST',
   'CAPTURE_TAB',
 ]);
 
@@ -172,6 +174,21 @@ export default defineBackground(() => {
           sendResponse({ type: 'PROFILE', profile } satisfies FromBackground);
           break;
         }
+        case 'LLM_TEST': {
+          const profile = await getProfile();
+          if (!profile.settings.llmEnabled) {
+            sendResponse({
+              type: 'LLM_TEST_RESULT',
+              ok: false,
+              provider: '(disabled)',
+              model: '(disabled)',
+              error: 'AI assist is turned off — enable it in Settings.',
+            } satisfies FromBackground);
+            break;
+          }
+          sendResponse({ type: 'LLM_TEST_RESULT', ...(await testLLM()) } satisfies FromBackground);
+          break;
+        }
         case 'CAPTURE_TAB': {
           let dataUrl: string | null = null;
           try {
@@ -232,16 +249,21 @@ export default defineBackground(() => {
           const saved = findAnswer(msg.question, profile.answerBank, 0.4);
           let answer = saved?.answer ?? '';
           let source: 'answerBank' | 'llm' | 'none' = saved ? 'answerBank' : 'none';
+          let error: string | undefined;
+          if (!answer && !profile.settings.llmEnabled) {
+            error = 'AI assist is disabled in Settings.';
+          }
           if (!answer && profile.settings.llmEnabled) {
             try {
               answer = await draftAnswerWithLLM(msg.question, profile);
+              if (!answer) error = 'The AI returned an empty answer — try again.';
               if (answer) {
                 source = 'llm';
                 // Auto-save LLM-drafted answers to the answer bank so the same question
                 // never hits the LLM again. Strip field-type prefixes the side panel adds.
                 // Serialized via answerSaveChain to prevent concurrent write races.
                 const rawQ = msg.question.replace(/^\[FIELD TYPE:[^\]]*\]\s*/g, '').trim();
-                if (rawQ.length >= 5 && answer.length >= 10) {
+                if (rawQ.length >= 10 && answer.length >= 10) {
                   const draftAnswer = answer;
                   const run = answerSaveChain.then(async () => {
                     const freshProfile = await getProfile();
@@ -267,6 +289,7 @@ export default defineBackground(() => {
                 }
               }
             } catch (e) {
+              error = e instanceof Error ? e.message : String(e);
               console.warn('LLM draft failed', e);
             }
           }
@@ -275,6 +298,7 @@ export default defineBackground(() => {
             uid: msg.uid,
             answer,
             source,
+            error,
           } satisfies FromBackground);
           break;
         }
@@ -334,9 +358,25 @@ export default defineBackground(() => {
           break;
         }
       }
-    })().finally(() => {
-      if (isLLM) disarmKeepAlive();
-    });
+    })()
+      .catch((e) => {
+        // Never leave the channel open on an unexpected throw — the caller would hang
+        // forever (or reject with an opaque port error) with no idea what went wrong.
+        const message = e instanceof Error ? e.message : String(e);
+        console.warn('background handler failed', msg.type, e);
+        if (msg.type === 'LLM_DRAFT_ANSWER') {
+          sendResponse({
+            type: 'LLM_DRAFT_RESULT',
+            uid: msg.uid,
+            answer: '',
+            source: 'none',
+            error: message,
+          } satisfies FromBackground);
+        }
+      })
+      .finally(() => {
+        if (isLLM) disarmKeepAlive();
+      });
     return true; // keep the channel open for the async sendResponse
   });
 });

@@ -159,25 +159,42 @@ export function applyParsedResume(profile: Profile, parsed: ParsedResume): Profi
 
 // Merge the LLM's structured extraction (§M8 "AI résumé parser") into the profile.
 // Every row is validated against the schema (with a generated id + defaults); invalid
-// rows — e.g. a startDate that isn't YYYY/YYYY-MM — are dropped, so a malformed model
+// rows — e.g. a title/company missing entirely — are dropped, so a malformed model
 // response can never corrupt the profile. New rows are appended (deduped); nothing is
 // overwritten. `data` is the raw, untrusted JSON the model returned.
-export function mergeExtractedResume(profile: Profile, data: unknown): Profile {
-  if (!data || typeof data !== 'object') return profile;
+//
+// Returns the skip counts alongside the merged profile so the caller can tell the user
+// "N entries couldn't be imported" instead of silently discarding them (a row can fail
+// validation for reasons the user should know about — e.g. the model couldn't determine
+// a title/company at all).
+export function mergeExtractedResumeWithReport(
+  profile: Profile,
+  data: unknown,
+): { profile: Profile; skippedExperience: number; skippedEducation: number } {
+  if (!data || typeof data !== 'object') {
+    return { profile, skippedExperience: 0, skippedEducation: 0 };
+  }
   const d = data as Record<string, unknown>;
 
   const experience = [...profile.experience];
+  let skippedExperience = 0;
   if (Array.isArray(d.experience)) {
     for (const row of d.experience) {
-      if (!row || typeof row !== 'object') continue;
+      if (!row || typeof row !== 'object') {
+        skippedExperience++;
+        continue;
+      }
       const parsed = ExperienceSchema.safeParse({
         id: crypto.randomUUID(),
         current: false,
         description: '',
         ...(row as object),
       });
+      if (!parsed.success) {
+        skippedExperience++;
+        continue;
+      }
       if (
-        parsed.success &&
         !experience.some((e) => e.company === parsed.data.company && e.title === parsed.data.title)
       ) {
         experience.push(parsed.data);
@@ -186,12 +203,19 @@ export function mergeExtractedResume(profile: Profile, data: unknown): Profile {
   }
 
   const education = [...profile.education];
+  let skippedEducation = 0;
   if (Array.isArray(d.education)) {
     for (const row of d.education) {
-      if (!row || typeof row !== 'object') continue;
+      if (!row || typeof row !== 'object') {
+        skippedEducation++;
+        continue;
+      }
       const parsed = EducationSchema.safeParse({ id: crypto.randomUUID(), ...(row as object) });
+      if (!parsed.success) {
+        skippedEducation++;
+        continue;
+      }
       if (
-        parsed.success &&
         !education.some((e) => e.school === parsed.data.school && e.degree === parsed.data.degree)
       ) {
         education.push(parsed.data);
@@ -205,5 +229,17 @@ export function mergeExtractedResume(profile: Profile, data: unknown): Profile {
       )
     : profile.skills;
 
-  return { ...profile, experience, education, skills };
+  return {
+    profile: { ...profile, experience, education, skills },
+    skippedExperience,
+    skippedEducation,
+  };
+}
+
+// Backward-compatible wrapper — same behavior as before, for callers that don't need the
+// skip counts. Prefer `mergeExtractedResumeWithReport` for any UI that reports results to
+// the user (silently dropping a résumé entry with no feedback is exactly the kind of bug
+// this split prevents).
+export function mergeExtractedResume(profile: Profile, data: unknown): Profile {
+  return mergeExtractedResumeWithReport(profile, data).profile;
 }

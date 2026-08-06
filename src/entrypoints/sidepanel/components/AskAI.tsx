@@ -41,7 +41,11 @@ export function AskAI() {
           setSource(res.source);
         }
       } else {
-        setAnswer('Could not generate an answer. Check AI settings.');
+        setAnswer(
+          res.type === 'LLM_DRAFT_RESULT' && res.error
+            ? res.error
+            : 'Could not generate an answer. Check AI settings.',
+        );
         setSource('none');
       }
     } catch {

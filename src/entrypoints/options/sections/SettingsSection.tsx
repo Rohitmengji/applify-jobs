@@ -9,6 +9,7 @@ import {
 } from '@/core/storage/credits';
 import { getUserId } from '@/core/storage/credits';
 import { recordUserKey } from '@/core/storage/adminConfig';
+import { sendTypedToBackground } from '@/core/messages';
 import { Section, Field, TextInput, Toggle, Button, type SectionProps } from '../components/ui';
 
 export function SettingsSection({ draft, setDraft }: SectionProps) {
@@ -108,6 +109,31 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
   useEffect(() => {
     void countLearned().then(setLearnedCount);
   }, []);
+
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    provider: string;
+    model: string;
+    error?: string;
+  } | null>(null);
+  const runTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await sendTypedToBackground({ type: 'LLM_TEST' });
+      setTestResult(res);
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        provider: '(unreachable)',
+        model: '(unreachable)',
+        error: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   // Credit system
   const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
@@ -217,6 +243,31 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
       >
         <TextInput value={modelCheap} onChange={saveModelCheap} placeholder={pd.cheap} />
       </Field>
+
+      {/* Deterministic answer to "why did nothing happen?" — runs the real request path. */}
+      <div className="space-y-2">
+        <Button onClick={runTest} disabled={testing}>
+          {testing ? 'Testing…' : 'Test AI connection'}
+        </Button>
+        {testResult && (
+          <div
+            role="status"
+            className={`rounded-lg border p-3 text-xs ${
+              testResult.ok
+                ? 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300'
+                : 'border-red-600/50 bg-red-950/40 text-red-300'
+            }`}
+          >
+            <div className="font-semibold">
+              {testResult.ok ? '✓ AI is working' : '✕ AI call failed'}
+            </div>
+            <div className="mt-1 text-slate-400">
+              provider: {testResult.provider} · model: {testResult.model}
+            </div>
+            {testResult.error && <div className="mt-1">{testResult.error}</div>}
+          </div>
+        )}
+      </div>
 
       {/* --- AI Credits Section --- */}
       <h3 className="pt-4 text-sm font-semibold text-slate-300">AI Credits</h3>

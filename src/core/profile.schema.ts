@@ -10,7 +10,12 @@ export const ExperienceSchema = z.object({
   title: z.string().min(1),
   company: z.string().min(1),
   location: z.string().optional(),
-  startDate: dateStr,
+  // Optional (not defaulted): the résumé-extraction LLM is explicitly told to omit a date
+  // it can't confidently normalize to YYYY/YYYY-MM rather than guess — requiring it here
+  // would silently drop the ENTIRE experience row (title, company, everything) whenever a
+  // date was ambiguous. Downstream consumers (years-of-experience calc, section filler)
+  // already treat a missing startDate defensively.
+  startDate: dateStr.optional(),
   endDate: dateStr.optional(),
   current: z.boolean().default(false),
   description: z.string().default(''),

@@ -109,6 +109,19 @@ async function getConfig(): Promise<{
 
 const LLM_TIMEOUT_MS = 30_000;
 
+// Turn a provider's HTTP failure into something the user can act on. The raw body is kept
+// (truncated) because provider-specific detail is often the only clue.
+async function httpError(res: Response, model: string): Promise<Error> {
+  const body = (await res.text().catch(() => '')).slice(0, 300);
+  if (res.status === 401 || res.status === 403)
+    return new Error('AI key rejected (401) — check the API key in Settings.');
+  if (res.status === 404)
+    return new Error(`Model "${model}" not found (404) — fix the model override in Settings.`);
+  if (res.status === 429)
+    return new Error('Provider rate limit / quota reached (429) — wait a moment or check billing.');
+  return new Error(`AI request failed (${res.status})${body ? `: ${body}` : ''}`);
+}
+
 async function callLLM(
   system: string,
   user: string,
@@ -123,9 +136,12 @@ async function callLLM(
     throw new Error('Daily AI call budget reached. Restart your browser to reset.');
   }
   const { key, base, provider, models } = await getConfig();
-  // Credit system: check if user has credits remaining (or their own key).
-  // Ollama runs locally and costs nothing — skip the credit meter entirely.
-  if (provider !== 'ollama' && !(await hasCreditsRemaining())) {
+  // Credit system: the shared-credit meter only applies to calls billed to the shared key.
+  // Derive "own key" from the key actually in use rather than the persisted `userKeyActive`
+  // flag, which goes stale (e.g. a key imported outside Settings) and then silently blocks
+  // every AI call. Ollama runs locally and costs nothing — skip the meter entirely.
+  const usesOwnKey = key.length > 0;
+  if (provider !== 'ollama' && !usesOwnKey && !(await hasCreditsRemaining())) {
     throw new Error(
       "Monthly AI credits exhausted. Add your own API key in Settings to continue, or wait for next month's reset.",
     );
@@ -153,7 +169,7 @@ async function callLLM(
           ],
         }),
       });
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       return data.choices?.[0]?.message?.content ?? '';
     }
@@ -174,7 +190,7 @@ async function callLLM(
           messages: [{ role: 'user', content: user }],
         }),
       });
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       return (data.content ?? [])
         .filter((b: { type: string }) => b.type === 'text')
@@ -197,7 +213,7 @@ async function callLLM(
           }),
         },
       );
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       const parts = data?.candidates?.[0]?.content?.parts ?? [];
       return parts
@@ -221,14 +237,14 @@ async function callLLM(
         ],
       }),
     });
-    if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+    if (!res.ok) throw await httpError(res, model);
     const data = await res.json();
     return data?.message?.content ?? '';
   } finally {
     clearTimeout(timer);
     void recordDailyCall();
-    // Local Ollama calls are free — don't burn a paid credit for them.
-    if (provider !== 'ollama') void consumeCredit();
+    // Local Ollama calls and own-key calls aren't billed to the shared credit pool.
+    if (provider !== 'ollama' && !usesOwnKey) void consumeCredit();
   }
 }
 
@@ -337,6 +353,28 @@ export async function draftAnswerWithLLM(question: string, profile: Profile): Pr
   void recordLlmCall('draft', Math.round(100 + userMsg.length / 4 + 200), false);
   void getUserId().then((uid) => recordUserUsage(uid, 'draft'));
   return answer;
+}
+
+/** One-shot connectivity check: exercises the real request path and reports what happened. */
+export async function testLLM(): Promise<{
+  ok: boolean;
+  provider: string;
+  model: string;
+  error?: string;
+}> {
+  let provider = '(unknown)';
+  let model = '(unknown)';
+  try {
+    const cfg = await getConfig();
+    provider = cfg.provider;
+    model = cfg.models.default;
+    const reply = await callLLM('Reply with the single word: OK', 'ping', 16);
+    return reply.trim()
+      ? { ok: true, provider, model }
+      : { ok: false, provider, model, error: 'The provider returned an empty response.' };
+  } catch (e) {
+    return { ok: false, provider, model, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 // Tailor the candidate's résumé to a specific job. Returns the raw parsed JSON (or null);
