@@ -43,7 +43,7 @@ import { JobMatchCard } from './components/JobMatchCard';
 import { BatchQueue } from './components/BatchQueue';
 import { ReportBug } from './components/ReportBug';
 import { analyzeJobDescription, type JdAnalysis } from '@/core/engine/jdAnalysis';
-import { questionText, fillTier } from './lib/ui';
+import { questionText, fillTier, isSensitiveField } from './lib/ui';
 
 type FilledMap = Record<string, { ok: boolean; error?: string }>;
 type LlmPatch = { key: ProfileKey; confidence: number; value: string | null };
@@ -606,6 +606,10 @@ export function App() {
     async (field: DetectedField): Promise<string | null> => {
       const question = questionText(field);
       if (!question) return 'This field has no label to draft an answer from.';
+      // Single choke point for AI drafting, so the guard lives here as well as on the
+      // buttons: no future caller can route a protected question to a provider.
+      if (isSensitiveField(field))
+        return 'This one is yours to answer — we never draft or send protected questions.';
       setAiError(null);
 
       const fail = (message: string) => {
@@ -1241,7 +1245,9 @@ export function App() {
       const label = questionText(field);
       // Only bank substantial free-text answers (short/structured values live in the learned
       // store, not the answer bank). saveToAnswerBank de-dups by question.
-      if (isFreeText && label.length >= 5 && v.length >= 15) {
+      // A protected disclosure is never banked: banking it would resurface it as a suggested
+      // answer on every future form, which is the opposite of leaving it to the user.
+      if (isFreeText && !isSensitiveField(field) && label.length >= 5 && v.length >= 15) {
         await saveToAnswerBank(label, v);
         learned = true;
       }
@@ -1256,6 +1262,7 @@ export function App() {
     try {
       const freeTextFields = fields.filter((f) => {
         if (f.value) return false; // already has a value
+        if (isSensitiveField(f)) return false; // never draft a protected question
         if (f.kind !== 'textarea' && f.kind !== 'text') return false;
         // Skip fields that are clearly structured (name, email, etc.)
         if (f.mappedKey && f.mappedKey !== 'freeText' && f.mappedKey !== 'documents.coverLetter')

@@ -90,7 +90,10 @@ export function FieldRow({
   // an open question would land in. Either way, offer "Draft with AI" (§17/§20, #13).
   // A real open question is a sentence — the length floor keeps the button off single-word
   // controls like a location "Search" combobox, where a drafted paragraph is nonsense.
+  // Sensitive questions are excluded outright: we leave them blank, so offering to draft
+  // one would both contradict that and ship a protected-class question to a third party.
   const isFreeText =
+    tierName !== 'sensitive' &&
     questionText(field).length >= 10 &&
     (field.mappedKey === 'freeText' ||
       field.mappedKey === 'documents.coverLetter' ||
