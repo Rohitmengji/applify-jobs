@@ -279,7 +279,7 @@ The cheapest improvements here are removals. Do these before Phase 2.
 
 ### T-09 · Remove the admin panel, credit system, and shared API key
 
-**Priority:** P0 · **Size:** L · **Gaps:** S2 (partial), S6, S7, A7
+**Priority:** P0 · **Size:** L · **Gaps:** S2 (partial), S6, S7, A7 · **Status:** ✅ done
 
 **Files:** delete `src/entrypoints/admin/` (~870 lines), `src/core/storage/adminConfig.ts`,
 `src/core/storage/credits.ts`; edit `wxt.config.ts` (drop `admin.html`),
@@ -319,7 +319,7 @@ required.
 
 ### T-10 · Refresh stale documentation
 
-**Priority:** P1 · **Size:** M · **Gap:** C1
+**Priority:** P1 · **Size:** M · **Gap:** C1 · **Status:** ✅ done
 
 **Files:** `CLAUDE.md`, `README.md`
 
@@ -413,7 +413,7 @@ it is long, that is the signal the user needs.
 
 ### T-13 · Make answer-bank writes durable
 
-**Priority:** P1 · **Size:** M · **Gap:** A2 (reframed)
+**Priority:** P1 · **Size:** M · **Gap:** A2 (reframed) · **Status:** ✅ done
 
 **Files:** `src/entrypoints/background.ts`, `src/core/llm/rateLimiter.ts`
 
@@ -679,7 +679,7 @@ good — do not regress it.
 
 ### T-25 · Single-source the version and add a CHANGELOG
 
-**Priority:** P1 · **Size:** S · **Gap:** D1
+**Priority:** P1 · **Size:** S · **Gap:** D1 · **Status:** ✅ done
 
 **Change:** Read the version from `package.json` inside `wxt.config.ts` so it is defined once. Add
 a hand-written `CHANGELOG.md` in Keep a Changelog format.
@@ -691,7 +691,7 @@ automation, so the machinery buys nothing here.
 
 ### T-26 · Dependency update automation
 
-**Priority:** P2 · **Size:** S · **Gap:** D3
+**Priority:** P2 · **Size:** S · **Gap:** D3 · **Status:** ✅ done
 
 **Change:** Add a Renovate or Dependabot config: weekly for `pdfjs-dist` and `jspdf` (both parse
 untrusted input — these are the ones that matter), monthly grouped for everything else, security

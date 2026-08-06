@@ -42,6 +42,11 @@ place.
 - Protected/EEO questions phrased as free text could be drafted by AI, swept into "Draft all",
   and written to the answer bank. They are now excluded at every entry point, including
   `onDraft` itself.
+- Answer-bank auto-saves were queued on an in-memory promise chain and never awaited, so a
+  write in flight when the MV3 service worker was killed was silently lost. Writes are now
+  read-back-verified with retry, and awaited before the response is sent.
+- The version no longer has to be kept in sync by hand between `package.json` and
+  `wxt.config.ts`; the build fails on drift.
 
 ### Removed
 
