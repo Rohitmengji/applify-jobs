@@ -2,14 +2,6 @@ import { useEffect, useState } from 'react';
 import type { Profile } from '@/core/profile.schema';
 import { clearLearned, countLearned, pruneRedundantLearned } from '@/core/storage/learnStore';
 import { getProfile } from '@/core/storage/profileStore';
-import {
-  getCreditConfig,
-  getCreditUsage,
-  getRemainingCredits,
-  setUserKeyActive,
-} from '@/core/storage/credits';
-import { getUserId } from '@/core/storage/credits';
-import { recordUserKey } from '@/core/storage/adminConfig';
 import { wipeAllData } from '@/core/storage/wipe';
 import { sendTypedToBackground } from '@/core/messages';
 import { Section, Field, TextInput, Toggle, Button, type SectionProps } from '../components/ui';
@@ -40,18 +32,6 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
   const saveKey = (k: string) => {
     setApiKey(k);
     void chrome.storage.local.set({ llmApiKey: k });
-    // Track user key status for credit system + admin visibility
-    const hasKey = k.trim().length > 0;
-    void setUserKeyActive(hasKey);
-    if (hasKey) {
-      const detectedProvider = k.startsWith('sk-ant-')
-        ? 'anthropic'
-        : k.startsWith('AIza')
-          ? 'google'
-          : 'openai';
-      const last4 = k.slice(-4);
-      void getUserId().then((uid) => recordUserKey(uid, detectedProvider, last4));
-    }
   };
   const saveBase = (b: string) => {
     setBaseUrl(b);
@@ -138,15 +118,28 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
   };
 
   // Credit system
-  const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
   const [pruneResult, setPruneResult] = useState<string | null>(null);
-  const [creditLimit, setCreditLimit] = useState(0);
-  const [creditsUsed, setCreditsUsed] = useState(0);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
+
+  // One-time cleanup for anyone who was on the removed shared-key/credit system. The
+  // shared key is deleted rather than adopted into the user's own field: it was never
+  // theirs to keep, and silently inheriting someone else's billing would be worse than
+  // asking for a key.
+  const [sharedKeyRemoved, setSharedKeyRemoved] = useState(false);
   useEffect(() => {
-    void getRemainingCredits().then(setCreditsRemaining);
-    void getCreditConfig().then((c) => setCreditLimit(c.monthlyLimit));
-    void getCreditUsage().then((u) => setCreditsUsed(u.used));
+    void chrome.storage.local.get(['adminConfig', 'creditConfig']).then(async (r) => {
+      if (!r.adminConfig && !r.creditConfig) return;
+      const hadSharedKey = Boolean((r.adminConfig as { sharedApiKey?: string })?.sharedApiKey);
+      await chrome.storage.local.remove([
+        'adminConfig',
+        'adminPasswordHash',
+        'adminLockoutState',
+        'creditConfig',
+        'creditUsage',
+        'userId',
+      ]);
+      if (hadSharedKey) setSharedKeyRemoved(true);
+    });
   }, []);
 
   // Wholesale delete — two-step, because it is the one action here with no recovery path.
@@ -220,6 +213,16 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         Stored only in this browser (chrome.storage.local). Leave the key blank to use a proxy URL
         that holds the key server-side.
       </p>
+      {sharedKeyRemoved && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-700/60 bg-amber-950/30 p-3 text-xs text-amber-200"
+        >
+          AI features now use your own provider key. The shared key this extension used to ship with
+          has been removed, along with the monthly credit allowance — add a key below to keep using
+          AI assist. Everything else works exactly as before.
+        </div>
+      )}
       <Field label="Provider">
         <select
           value={provider}
@@ -289,49 +292,6 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
           </div>
         )}
       </div>
-
-      {/* --- AI Credits Section --- */}
-      <h3 className="pt-4 text-sm font-semibold text-slate-300">AI Credits</h3>
-      {creditsRemaining !== null && creditsRemaining !== Infinity && (
-        <div className="rounded-lg border border-slate-600 bg-slate-800 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-400">Monthly credits</span>
-            <span className="text-sm font-medium text-white">
-              {creditsUsed} / {creditLimit} used
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
-            <div
-              className={`h-full rounded-full transition-all ${
-                creditsUsed / creditLimit > 0.9
-                  ? 'bg-red-500'
-                  : creditsUsed / creditLimit > 0.7
-                    ? 'bg-amber-500'
-                    : 'bg-green-500'
-              }`}
-              style={{ width: `${Math.min(100, (creditsUsed / creditLimit) * 100)}%` }}
-            />
-          </div>
-          <p className="text-xs text-slate-500">
-            {creditsRemaining > 0
-              ? `${creditsRemaining} credits remaining this month. Resets on the 1st.`
-              : 'Credits exhausted! Add your own API key below to continue using AI features.'}
-          </p>
-          {creditsRemaining === 0 && !apiKey && (
-            <button
-              onClick={() => setShowKeyGuide(true)}
-              className="mt-2 w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500"
-            >
-              How to get your own API key →
-            </button>
-          )}
-        </div>
-      )}
-      {creditsRemaining === Infinity && apiKey && (
-        <p className="text-xs text-green-400">
-          ✓ Using your own API key — shared credits are not consumed.
-        </p>
-      )}
 
       {/* API Key Guide (inline) */}
       {showKeyGuide && (

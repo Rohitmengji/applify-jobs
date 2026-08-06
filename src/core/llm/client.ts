@@ -8,8 +8,6 @@ import {
 import { llmLimiter, checkDailyBudget, recordDailyCall } from './rateLimiter';
 import { getCachedMappings, setCachedMappings, deduplicateBatch } from './cache';
 import { recordLlmCall } from '../storage/llmUsage';
-import { consumeCredit, hasCreditsRemaining, getUserId } from '../storage/credits';
-import { recordUserUsage } from '../storage/adminConfig';
 
 // IMPLEMENTATION.md §19 — called ONLY from the background worker, so API keys never
 // enter a web page. Supports OpenAI, Anthropic, Google Gemini, and local Ollama
@@ -136,16 +134,6 @@ async function callLLM(
     throw new Error('Daily AI call budget reached. Restart your browser to reset.');
   }
   const { key, base, provider, models } = await getConfig();
-  // Credit system: the shared-credit meter only applies to calls billed to the shared key.
-  // Derive "own key" from the key actually in use rather than the persisted `userKeyActive`
-  // flag, which goes stale (e.g. a key imported outside Settings) and then silently blocks
-  // every AI call. Ollama runs locally and costs nothing — skip the meter entirely.
-  const usesOwnKey = key.length > 0;
-  if (provider !== 'ollama' && !usesOwnKey && !(await hasCreditsRemaining())) {
-    throw new Error(
-      "Monthly AI credits exhausted. Add your own API key in Settings to continue, or wait for next month's reset.",
-    );
-  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
 
@@ -244,8 +232,6 @@ async function callLLM(
   } finally {
     clearTimeout(timer);
     void recordDailyCall();
-    // Local Ollama calls and own-key calls aren't billed to the shared credit pool.
-    if (provider !== 'ollama' && !usesOwnKey) void consumeCredit();
   }
 }
 
@@ -305,7 +291,6 @@ export async function mapFieldsWithLLM(
 
     // Track usage: estimate ~150 tokens per field in the batch
     void recordLlmCall('mapping', unique.length * 150, false);
-    void getUserId().then((uid) => recordUserUsage(uid, 'mapping'));
 
     return results;
   } catch {
@@ -320,7 +305,6 @@ export async function extractResumeWithLLM(text: string): Promise<unknown> {
   const out = await callLLM(resumeExtractSystemPrompt(), text, 4096);
   // Estimate tokens: system prompt ~200 + input text chars/4 + output ~1000
   void recordLlmCall('extract', Math.round(200 + text.length / 4 + 1000), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'extract'));
   const clean = out.replace(/```json|```/g, '').trim();
   try {
     return JSON.parse(clean);
@@ -353,7 +337,6 @@ export async function draftAnswerWithLLM(question: string, profile: Profile): Pr
   const answer = await callLLM(draftSystemPrompt(), userMsg);
   // Estimate: system ~100 + question + profile context + answer ~200
   void recordLlmCall('draft', Math.round(100 + userMsg.length / 4 + 200), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'draft'));
   return answer;
 }
 
@@ -420,7 +403,6 @@ export async function tailorResumeWithLLM(
   const out = await callLLM(resumeTailorSystemPrompt(), user, 3000);
   // Estimate: system ~300 + user prompt + output ~2000
   void recordLlmCall('tailor', Math.round(300 + user.length / 4 + 2000), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'tailor'));
   const clean = out.replace(/```json|```/g, '').trim();
   try {
     return JSON.parse(clean);
@@ -457,6 +439,5 @@ export async function generateCoverLetter(
   const result = await callLLM(coverLetterSystemPrompt(), userMsg, 1500);
   // Estimate: system ~200 + user + output ~1200
   void recordLlmCall('coverLetter', Math.round(200 + userMsg.length / 4 + 1200), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'coverLetter'));
   return result;
 }
