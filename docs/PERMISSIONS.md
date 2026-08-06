@@ -32,6 +32,24 @@ all websites", which calls `chrome.permissions.request({ origins: ['https://*/*'
 separate, revocable runtime grant the user must explicitly approve. It is never bundled into
 the initial install prompt.
 
+## Content Security Policy
+
+`content_security_policy.extension_pages` is declared explicitly as:
+
+```
+script-src 'self'; object-src 'self'
+```
+
+Verified 2026-08-06: WXT emitted **no** `content_security_policy` key at all, so the built
+extension was running on Chrome's MV3 default. That default happens to be exactly the string
+above, so this is not a tightening — it is a lock. Declaring it in `wxt.config.ts` means a
+future WXT or Vite upgrade cannot loosen the policy without the diff being visible, and
+`scripts/check-manifest.mjs` (run as part of `pnpm build`) fails the build if the built
+manifest drifts from it or gains `unsafe-eval`, `unsafe-inline`, or a remote script origin.
+
+No remote code is loaded. The `pdfjs` worker is bundled as an extension asset, not fetched
+from a CDN.
+
 ## What we do NOT request
 
 No `tabs` (broad), no `history`, no `cookies`, no `webRequest`, no remote code. There is no

@@ -56,7 +56,7 @@ jobs:
       - run: pnpm build
       - name: Static-bundle budget
         run: |
-          BUDGET=$((7 * 1024 * 1024))   # 7 MiB ceiling (current build ≈ 0.5 MiB)
+          BUDGET=$((7 * 1024 * 1024))   # 7 MiB ceiling (current build ≈ 3.4 MiB)
           SIZE=$(du -sb .output/chrome-mv3 | cut -f1)
           echo "Static bundle: $SIZE bytes (budget $BUDGET bytes)"
           if [ "$SIZE" -gt "$BUDGET" ]; then

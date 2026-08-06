@@ -38,6 +38,11 @@ export default defineConfig({
     // any time. Keeps the install-time prompt tight while still letting power users run
     // the passive observer on arbitrary career sites.
     optional_host_permissions: ['https://*/*'],
+    // Identical to Chrome's MV3 default. Declared anyway so a WXT/Vite upgrade cannot
+    // loosen it silently; scripts/check-manifest.mjs fails the build if it drifts.
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'self'",
+    },
     action: { default_title: 'OneClick Apply' },
     commands: {
       'fill-page': {
