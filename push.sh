@@ -7,7 +7,7 @@
 #   ./push.sh "fix: …" --merge                         # also enable squash auto-merge
 #
 # Flow:
-#   0. Pre-push gates (fail fast): type-check → lint → format → tests → build
+#   0. Pre-push gates (fail fast): type-check → lint → format → tests → build → e2e
 #   1. Repo-local git identity = personal account; create GitHub repo if missing
 #   2. Sync local main with remote
 #   3. Feature branch from the commit message, commit, push
@@ -66,6 +66,16 @@ echo "" && echo "5️⃣  Production build…"
 $PM build
 echo "   ✅ build ok"
 
+# Required in CI, so failing here is cheaper than failing after the PR is open.
+# Needs the build above; skip with SKIP_E2E=1 when browsers aren't installed.
+if [ "${SKIP_E2E:-}" = "1" ]; then
+  echo "" && echo "6️⃣  E2E… skipped (SKIP_E2E=1)"
+else
+  echo "" && echo "6️⃣  E2E (real Chromium, local fixtures)…"
+  $PM e2e
+  echo "   ✅ e2e pass"
+fi
+
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "✅ ALL GATES PASSED — proceeding to push"
@@ -117,7 +127,7 @@ fi
 echo "💾 Committing: $COMMIT_MSG"
 git commit -m "$COMMIT_MSG
 
-Gates: tsc · eslint · prettier · vitest · wxt build.
+Gates: tsc · eslint · prettier · vitest · wxt build · playwright e2e.
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
