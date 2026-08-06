@@ -440,7 +440,10 @@ the same kill. This is a two-line afterthought, not the point of the task.
 
 ### T-14 · Learning-engine correction and decay
 
-**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding
+**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** 🟡 partial —
+points 3 and the Training-tab half of the problem are done (see "Learned answers" triage:
+origin + redundancy badges, both filterable, bulk "Forget all N shown", `isRedundantLearned`,
+`deleteLearnedEntries`). Points 1 and 2 remain.
 
 **Files:** `src/core/storage/learnStore.ts`,
 `src/entrypoints/options/sections/TrainingSection.tsx`
@@ -463,6 +466,10 @@ signal. The only correction surface is the Training tab, which is already flagge
 **Acceptance criteria:** Editing a learned-source field updates the stored answer. A test covers
 correction-overwrites-rather-than-duplicates. Existing "user-typed answers are never demoted by
 bulk engine fills" behaviour is preserved.
+
+**Note for whoever picks this up:** the passive observer used to stamp the engine's own fills
+with `origin: 'user'`, so on any store that predates that fix the origin field cannot be fully
+trusted. Point 2 must not assume it.
 
 ---
 
