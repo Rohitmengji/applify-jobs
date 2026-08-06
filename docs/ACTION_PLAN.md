@@ -109,7 +109,7 @@ every background it appears on (panel, options, admin, modal).
 
 ### T-02 · Eliminate silent failure swallowing
 
-**Priority:** P1 · **Size:** M · **Gap:** U1
+**Priority:** P1 · **Size:** M · **Gap:** U1 · **Status:** ✅ done
 
 **Files:** `src/entrypoints/sidepanel/App.tsx`, `src/entrypoints/options/App.tsx` (~8 sites: LLM
 enrichment, duplicate detection, job match, session autosave, PDF text extraction)
@@ -143,7 +143,7 @@ regress.
 
 ### T-03 · Profile save confirmation
 
-**Priority:** P1 · **Size:** S · **Gap:** U2
+**Priority:** P1 · **Size:** S · **Gap:** U2 · **Status:** ✅ done
 
 **Files:** `src/entrypoints/options/App.tsx`
 
@@ -166,7 +166,7 @@ for fill updates. Follow the same pattern for answer-bank and settings saves.
 
 ### T-04 · "Delete all my data" action
 
-**Priority:** P0 · **Size:** M · **Gap:** S10
+**Priority:** P0 · **Size:** M · **Gap:** S10 · **Status:** ✅ done (wholesale clear rather than a key registry — see commit)
 
 **Files:** new `src/core/storage/wipe.ts`,
 `src/entrypoints/options/sections/SettingsSection.tsx`, `docs/PRIVACY.md`
@@ -197,7 +197,7 @@ missed. Add a unit test asserting every module listed in the storage inventory i
 
 ### T-05 · Verify and pin the Content Security Policy `[INVESTIGATE]`
 
-**Priority:** P1 · **Size:** S · **Gap:** S5 (marked unverified in the brief)
+**Priority:** P1 · **Size:** S · **Gap:** S5 (marked unverified in the brief) · **Status:** ✅ done
 
 **Files:** `wxt.config.ts`, `.output/chrome-mv3/manifest.json`
 
@@ -249,7 +249,9 @@ i18n scope for now — see "Do not build".
 
 ### T-08 · Can we drop the `webNavigation` permission? `[INVESTIGATE]`
 
-**Priority:** P1 · **Size:** M · **Gap:** review question 11
+**Priority:** P1 · **Size:** M · **Gap:** review question 11 · **Status:** 🔍 investigated —
+finding recorded in `docs/PERMISSIONS.md`; permission kept pending E2E verification of the
+`chrome.scripting` replacement against a multi-frame (iCIMS) fixture
 
 **Files:** `wxt.config.ts`, `src/entrypoints/background.ts`, `src/entrypoints/content.ts`,
 `src/entrypoints/sidepanel/App.tsx`

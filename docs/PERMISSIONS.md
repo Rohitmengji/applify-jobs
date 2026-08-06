@@ -12,6 +12,38 @@ For Chrome Web Store review. Each permission maps to a concrete, single-purpose 
 | `activeTab`     | Grants host access to the current tab only when the user invokes the extension, so on-demand injection needs no broad grant.                 |
 | `webNavigation` | Enumerate a tab's frames so the form can be detected/filled even when it lives inside an iframe (e.g. iCIMS, embedded Greenhouse).           |
 
+### Why `webNavigation` is still here (reviewed 2026-08-06)
+
+`webNavigation` is the broadest permission in the list, so it was reviewed for removal. It
+has exactly one caller: `frameIds()` in `src/entrypoints/sidepanel/lib/messaging.ts`, which
+calls `chrome.webNavigation.getAllFrames({ tabId })` to learn which frames to send `DETECT`
+and `FILL` to. No navigation events are observed and no history is read.
+
+Two replacements were considered.
+
+**Frame self-registration** — each content-script instance announces itself on load and the
+background keeps the list, keyed off the `sender.frameId` that Chrome already attaches to
+every message. Rejected for now: the background is an MV3 service worker that is killed
+after 30s idle, so the registry has to live in `chrome.storage.session` and be evicted on
+tab close and on navigation. A stale or empty registry fails _closed_ — the panel finds no
+frames and the user sees "no fields detected" on a page that works today.
+
+**`chrome.scripting.executeScript` with `allFrames: true`** — the returned `InjectionResult[]`
+carries a `frameId` per injected frame, and that API needs only `scripting` plus host access,
+both of which we already hold. This is the promising option: it is a drop-in replacement for
+the body of `frameIds()` and leaves the surrounding architecture untouched.
+
+It is not adopted yet because it must first be verified on a real multi-frame ATS (iCIMS is
+the canonical case) that (a) every frame holding form fields is returned, and (b) frames the
+extension lacks host access to degrade to omission rather than a thrown error. That
+verification needs the headed-browser E2E suite, which is currently non-blocking and covers
+a single-frame fixture. Removing the permission on an unverified swap would trade a
+store-review question for a silent failure in the product's core loop.
+
+**Planned:** switch `frameIds()` to the `scripting` implementation, verify against an iCIMS
+fixture in E2E, then drop `webNavigation` from the manifest. Tracked as T-08 in
+`ACTION_PLAN.md`.
+
 ## `host_permissions` (enumerated ATS domains)
 
 The declarative content script auto-runs **only** on known Applicant Tracking System domains
