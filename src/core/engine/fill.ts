@@ -1,6 +1,7 @@
 import type { DetectedField } from '../types';
 import { cssEscape } from './css';
 import { matchByAlias } from './countries';
+import { matchOptionSemantic } from './optionMatch';
 
 // IMPLEMENTATION.md §12 — fill primitives. These are why the extension works on
 // real sites instead of mysteriously not working. Treat them as the foundation.
@@ -175,12 +176,18 @@ function pickOption<T>(
   if (t.length < MIN_SUBSTR) return null;
 
   // Substring fallback (last resort).
-  return (
-    options.find((o) => {
-      const ot = text(o).toLowerCase().trim();
-      return ot.length >= MIN_SUBSTR && (ot.includes(t) || t.includes(ot));
-    }) ?? null
+  const substr = options.find((o) => {
+    const ot = text(o).toLowerCase().trim();
+    return ot.length >= MIN_SUBSTR && (ot.includes(t) || t.includes(ot));
+  });
+  if (substr) return substr;
+
+  // Coercion: the value is right but phrased differently to the options ("5" → "3-5 years").
+  const semantic = matchOptionSemantic(
+    options.map((o) => text(o)),
+    target,
   );
+  return semantic ? (options.find((o) => text(o) === semantic) ?? null) : null;
 }
 
 // §12.2 — native <select>
@@ -289,7 +296,7 @@ export async function setCustomDropdown(
 
   // Alias fallback: try country/state normalization (handles "US" → "United States of America")
   const optionTexts = options.map((o) => (o.textContent ?? '').trim());
-  const aliasMatch = matchByAlias(value, optionTexts);
+  const aliasMatch = matchByAlias(value, optionTexts) ?? matchOptionSemantic(optionTexts, value);
   if (aliasMatch) {
     const aliasHit = options.find((o) => (o.textContent ?? '').trim() === aliasMatch);
     if (aliasHit) {
@@ -560,6 +567,20 @@ export function coerceValueForField(field: DetectedField, value: string): string
   return v;
 }
 
+// Name the value AND the choices it was matched against — "no option matched" tells the user
+// nothing they can act on, and a mismatch is usually a one-click fix once they can see both.
+function noOptionMatched(value: string, options: string[]): string {
+  if (!value.trim()) return 'no value to fill';
+  const choices = options
+    .map((o) => o.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const more = options.length > choices.length ? `, +${options.length - choices.length} more` : '';
+  return choices.length
+    ? `Couldn't match "${value}" to any option (${choices.join(', ')}${more}) — pick one above.`
+    : `Couldn't match "${value}" to any option — pick one above.`;
+}
+
 // §12.7 — the dispatcher. An optional adapter `override` (SiteAdapter.fillField) gets
 // first crack at tricky custom controls; returning true means it handled the field and
 // the generic path is skipped. Throwing/returning false falls through to the default.
@@ -610,12 +631,20 @@ export async function fillOne(
     case 'tel':
       await setPhoneValue(el as HTMLInputElement, field.value ?? '');
       break;
-    case 'select-native':
-      if (!setNativeSelect(el as HTMLSelectElement, field.value ?? ''))
-        throw new Error('no option matched');
+    case 'select-native': {
+      const sel = el as HTMLSelectElement;
+      if (!setNativeSelect(sel, field.value ?? ''))
+        throw new Error(
+          noOptionMatched(
+            field.value ?? '',
+            Array.from(sel.options).map((o) => o.text),
+          ),
+        );
       break;
+    }
     case 'select-custom':
-      if (!(await setCustomDropdown(el, field.value ?? ''))) throw new Error('no option matched');
+      if (!(await setCustomDropdown(el, field.value ?? '')))
+        throw new Error(noOptionMatched(field.value ?? '', field.signals.options ?? []));
       break;
     case 'checkbox':
       setCheckbox(
@@ -629,7 +658,7 @@ export async function fillOne(
       // is the shadow root for shadow-DOM controls, else the document).
       const root = (el.getRootNode() as ParentNode) ?? document;
       if (!setRadioGroup(field.signals.name, field.value ?? '', root))
-        throw new Error('no radio matched');
+        throw new Error(noOptionMatched(field.value ?? '', field.signals.options ?? []));
       break;
     }
     case 'date':
