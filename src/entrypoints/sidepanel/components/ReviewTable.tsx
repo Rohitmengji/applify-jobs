@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { DetectedField } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
 import { FieldRow } from './FieldRow';
-import { needsReview } from '../lib/ui';
+import { needsReview, questionText } from '../lib/ui';
 import { findTopAnswers } from '@/core/llm/answerBank';
 
 interface Props {
@@ -12,7 +12,7 @@ interface Props {
   answerBank: SavedAnswer[];
   onChange: (uid: string, value: string) => void;
   onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
-  onDraft: (field: DetectedField) => void;
+  onDraft: (field: DetectedField) => void | Promise<string | null | void>;
   onSaveAnswer?: (question: string, answer: string) => void;
 }
 
@@ -62,9 +62,9 @@ export function ReviewTable({
   });
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Filter bar */}
-      <div className="mx-3 mt-2 flex items-center gap-2" role="search">
+      <div className="mx-3 mt-2 flex shrink-0 items-center gap-2" role="search">
         <label htmlFor="oca-field-filter" className="sr-only">
           Filter fields by label
         </label>
@@ -94,7 +94,7 @@ export function ReviewTable({
       </div>
       {reviewCount > 0 && !onlyReview && (
         <div
-          className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg bg-amber-950/50 border border-amber-600/40 px-3 py-1.5 text-[11px] text-amber-300"
+          className="mx-3 mt-1.5 shrink-0 rounded-md bg-amber-950/50 border border-amber-600/40 px-2 py-1 text-[10px] text-amber-300"
           role="status"
         >
           <span className="font-bold">{reviewCount}</span> field{reviewCount > 1 ? 's' : ''} need
@@ -102,12 +102,12 @@ export function ReviewTable({
         </div>
       )}
       <ul
-        className="flex-1 overflow-y-auto mt-1"
+        className="min-h-0 flex-1 overflow-y-auto mt-1"
         role="list"
         aria-label={`${displayed.length} detected field${displayed.length === 1 ? '' : 's'}`}
       >
         {displayed.map((f) => {
-          const label = f.signals.label || f.signals.ariaLabel || f.signals.placeholder || '';
+          const label = questionText(f);
           const isFreeText =
             f.mappedKey === 'freeText' ||
             (f.mappedKey === null && (f.kind === 'textarea' || f.kind === 'text'));
