@@ -199,7 +199,13 @@ export function getNearbyText(el: Element): string {
 
 // Vendor test hooks, in the order they should be trusted. These are written against the
 // form's semantics rather than its layout, so they survive redesigns that break selectors.
-const TEST_ID_ATTRS = ['data-automation-id', 'data-qa', 'data-testid', 'data-test-id'];
+const TEST_ID_ATTRS = [
+  'data-automation-id',
+  'data-qa',
+  'data-testid',
+  'data-test-id',
+  'data-field',
+];
 
 function getTestId(el: Element): string {
   for (const attr of TEST_ID_ATTRS) {

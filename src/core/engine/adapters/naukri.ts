@@ -51,9 +51,11 @@ function mapByLabel(field: DetectedField): ProfileKey | null {
   const label = norm(field.signals.label || field.signals.ariaLabel || field.signals.placeholder);
   if (!label) return null;
 
-  // Direct match
+  // Compare against normalised keys: `norm` strips punctuation, so a literal key like
+  // "e-mail address" could never match a label normalised to "e mail address".
   for (const [phrase, key] of Object.entries(LABEL_MAP)) {
-    if (label === phrase || label.includes(phrase)) return key;
+    const p = norm(phrase);
+    if (label === p || label.includes(p)) return key;
   }
 
   // Naukri-specific patterns

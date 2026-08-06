@@ -1,0 +1,36 @@
+&lt;!--
+  iCIMS mid-wizard step. Dated markup, name attributes with the vendor's own casing, and
+  a Continue button — the state the wizard must NOT treat as review even though a Submit
+  is present in the DOM.
+--&gt;
+<html lang="en">
+  <body>
+    <form action="https://careers-acme.icims.com/jobs/1/candidate/apply">
+      <input type="hidden" id="icims_pageLoadDataField" value="1" />
+
+      <label for="icims_firstName">First Name</label>
+      <input type="text" id="icims_firstName" name="firstName" />
+
+      <label for="icims_lastName">Last Name</label>
+      <input type="text" id="icims_lastName" name="lastName" />
+
+      <label for="icims_email">Email Address</label>
+      <input type="text" id="icims_email" name="email" />
+
+      <label for="icims_phone">Phone</label>
+      <input type="text" id="icims_phone" name="phone" />
+
+      <label for="icims_addr1">Address Line 1</label>
+      <input type="text" id="icims_addr1" name="addressLine1" />
+
+      <label for="icims_city">City</label>
+      <input type="text" id="icims_city" name="city" />
+
+      <label for="icims_zip">Postal Code</label>
+      <input type="text" id="icims_zip" name="postalCode" />
+
+      <button type="button" id="next">Continue</button>
+      <button type="submit" id="submit">Submit Application</button>
+    </form>
+  </body>
+</html>

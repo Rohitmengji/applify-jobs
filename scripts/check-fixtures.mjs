@@ -63,6 +63,20 @@ for (const fixture of fixtureFiles) {
   }
 }
 
+// 3) Every adapter must have a fixture. An adapter with none is an untested claim to
+//    handle a site specially, and a wrong value filled confidently is worse than a blank
+//    one — the user cannot see it and the application is irreversible. If a new adapter
+//    cannot justify a fixture, the generic path should be handling that site (T-11).
+for (const adapter of adapterFiles) {
+  const hasFixture = fixtureFiles.some((f) => f === adapter || f.startsWith(`${adapter}-`));
+  if (!hasFixture) {
+    errors.push(
+      `adapter "${adapter}.ts" has no fixture (src/tests/fixtures/${adapter}.html) — ` +
+        `fixture it or cut it and let the generic matcher handle the site`,
+    );
+  }
+}
+
 // 3) Drift warning: if an adapter file's mtime is newer than its fixture, warn (not fail).
 //    Fixtures don't need to be touched on every adapter change, but a large gap is a smell.
 const STALE_DAYS = 60;

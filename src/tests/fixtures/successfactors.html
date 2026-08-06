@@ -1,0 +1,32 @@
+&lt;!--
+  SAP SuccessFactors mid-flow step. SAP UI5 generates the ids, which is exactly why the
+  adapter maps nothing by attribute and leaves the fields to the label-driven matcher —
+  the generated ids here must contribute nothing.
+--&gt;
+<html lang="en">
+  <body>
+    <div data-sap-ui="careers">
+      <form id="careersJobApplyForm">
+        <div>
+          <label for="__input0-inner">First Name</label>
+          <input type="text" id="__input0-inner" />
+        </div>
+        <div>
+          <label for="__input1-inner">Last Name</label>
+          <input type="text" id="__input1-inner" />
+        </div>
+        <div>
+          <label for="__input2-inner">E-Mail</label>
+          <input type="text" id="__input2-inner" />
+        </div>
+        <div>
+          <label for="__input3-inner">Mobile Phone</label>
+          <input type="text" id="__input3-inner" />
+        </div>
+
+        <button type="button" id="next">Next</button>
+        <button type="submit" id="submit">Submit Application</button>
+      </form>
+    </div>
+  </body>
+</html>
