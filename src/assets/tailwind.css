@@ -4,9 +4,30 @@
   --color-conf-high: #16a34a; /* green  95–100% */
   --color-conf-med: #ca8a04; /* amber  70–94% */
   --color-conf-low: #dc2626; /* red    <70% */
+
+  /* indigo-300 — ≥3:1 against every surface we render on (slate-700/800/900) */
+  --focus-ring: #a5b4fc;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* WCAG 2.4.7. :where() keeps specificity at 0 so a component can still opt out
+   deliberately; nothing currently does. */
+@layer base {
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex='-1'])
+  ):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
 
 html,
 body,

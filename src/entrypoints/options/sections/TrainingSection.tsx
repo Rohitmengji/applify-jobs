@@ -874,7 +874,7 @@ export function TrainingSection({ draft }: SectionProps) {
                 value={answers[q.id] ?? ''}
                 onChange={(e) => updateAnswer(q.id, e.target.value)}
                 rows={3}
-                className="w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-300 focus:border-indigo-300 focus:outline-none"
+                className="w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-300 focus:border-indigo-300"
                 placeholder="Your answer..."
               />
             ) : (
@@ -882,7 +882,7 @@ export function TrainingSection({ draft }: SectionProps) {
                 type="text"
                 value={answers[q.id] ?? ''}
                 onChange={(e) => updateAnswer(q.id, e.target.value)}
-                className="w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-300 focus:border-indigo-300 focus:outline-none"
+                className="w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-300 focus:border-indigo-300"
                 placeholder="Your answer..."
               />
             )}

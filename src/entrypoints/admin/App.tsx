@@ -89,7 +89,7 @@ export function App() {
             onKeyDown={(e) => e.key === 'Enter' && !isLocked && handleLogin()}
             placeholder={needsSetup ? 'Create a strong password (8+ chars)' : 'Admin password'}
             disabled={isLocked}
-            className="mb-4 w-full rounded-lg border border-slate-600 bg-slate-700 px-4 py-3 text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none disabled:opacity-50"
+            className="mb-4 w-full rounded-lg border border-slate-600 bg-slate-700 px-4 py-3 text-white placeholder-slate-500 focus:border-blue-500 disabled:opacity-50"
             autoFocus
           />
           <button

@@ -20,7 +20,7 @@ const MARKETS = [
 ];
 
 const selectCls =
-  'w-full rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500';
+  'w-full rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500';
 
 export function SalarySection({ draft, setDraft }: SectionProps) {
   const s = draft.salary ?? { period: 'year' };
@@ -124,7 +124,7 @@ export function SalarySection({ draft, setDraft }: SectionProps) {
                         ? '82500'
                         : ''
                 }
-                className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500"
               />
               <span className="text-[10px] text-slate-600">/ {s.period}</span>
             </div>

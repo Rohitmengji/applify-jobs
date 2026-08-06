@@ -355,7 +355,7 @@ function ValueEditor({
         onFocus={() => (focusValue.current = v)}
         onBlur={() => flushAndCommit(v)}
         rows={3}
-        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] leading-snug text-slate-100 focus:border-indigo-400 focus:outline-none"
+        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] leading-snug text-slate-100 focus:border-indigo-400"
       />
     );
   }
@@ -371,7 +371,7 @@ function ValueEditor({
       }}
       onFocus={() => (focusValue.current = v)}
       onBlur={() => flushAndCommit(v)}
-      className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] text-slate-100 focus:border-indigo-400 focus:outline-none"
+      className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] text-slate-100 focus:border-indigo-400"
     />
   );
 }

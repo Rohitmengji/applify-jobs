@@ -119,7 +119,7 @@ export function ReportBug({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="What went wrong? (e.g. 'Phone field not filling')"
-        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
       />
 
       <textarea
@@ -127,7 +127,7 @@ export function ReportBug({
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Steps to reproduce, which field failed, what you expected..."
         rows={3}
-        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:border-indigo-500 focus:outline-none"
+        className="w-full resize-none rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
       />
 
       <div className="flex items-center gap-2 flex-wrap">

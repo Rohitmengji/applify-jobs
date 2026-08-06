@@ -41,14 +41,18 @@ export function ReviewTable({
     );
   }
 
+  // A field that failed to fill (or silently reverted) needs the user just as much as a
+  // low-confidence one, even though its mapping was fine — so it sorts, counts and filters
+  // with them. Otherwise "3 need attention" points at rows the ⚠ filter hides.
+  const needsAttention = (f: DetectedField) =>
+    needsReview(f, threshold) || filledMap[f.uid]?.ok === false;
+
   // Needs-review rows float to the top (using the user's configured threshold, #19).
-  const sorted = [...fields].sort(
-    (a, b) => Number(needsReview(b, threshold)) - Number(needsReview(a, threshold)),
-  );
-  const reviewCount = fields.filter((f) => needsReview(f, threshold)).length;
+  const sorted = [...fields].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
+  const reviewCount = fields.filter(needsAttention).length;
 
   const displayed = sorted.filter((f) => {
-    if (onlyReview && !needsReview(f, threshold)) return false;
+    if (onlyReview && !needsAttention(f)) return false;
     if (filter) {
       const label = (
         f.signals.label ||
@@ -74,7 +78,7 @@ export function ReviewTable({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter fields…"
-          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
         />
         {reviewCount > 0 && (
           <button

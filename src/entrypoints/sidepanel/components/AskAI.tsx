@@ -82,7 +82,7 @@ export function AskAI() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Paste a question from the application form here..."
-            className="w-full rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:border-indigo-400 focus:outline-none"
+            className="w-full resize-none rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
             rows={2}
           />
           <button
