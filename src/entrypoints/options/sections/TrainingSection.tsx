@@ -7,7 +7,9 @@ import {
   importLearned,
   getLearned,
   deleteLearnedEntry,
+  deleteLearnedEntries,
   updateLearnedValue,
+  isRedundantLearned,
 } from '@/core/storage/learnStore';
 import { GLOBAL_SCOPE } from '@/core/engine/learn';
 import type { LearnedEntry } from '@/core/engine/learn';
@@ -956,17 +958,21 @@ interface DisplayRow {
   kind: string;
   label: string;
   entry: LearnedEntry;
+  redundant: boolean; // the profile already produces this exact answer
 }
 
 function LearnedEntriesViewer() {
   const [rows, setRows] = useState<DisplayRow[] | null>(null);
   const [filter, setFilter] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'ats'>('all');
+  const [originFilter, setOriginFilter] = useState<'all' | 'user' | 'engine'>('all');
+  const [onlyRedundant, setOnlyRedundant] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const reload = async () => {
-    const map = await getLearned();
+    const [map, profile] = await Promise.all([getLearned(), getProfile()]);
     const list: DisplayRow[] = Object.entries(map).map(([scopeKey, entry]) => {
       const [adapterId, fingerprint] = scopeKey.split('::');
       const [kind, ...labelParts] = (fingerprint ?? '').split('|');
@@ -976,6 +982,7 @@ function LearnedEntriesViewer() {
         kind: kind ?? '',
         label: labelParts.join('|'),
         entry,
+        redundant: isRedundantLearned(scopeKey, entry, profile),
       };
     });
     // Newest first; then by uses desc.
@@ -1002,6 +1009,11 @@ function LearnedEntriesViewer() {
   const filtered = rows.filter((r) => {
     if (scopeFilter === 'global' && r.adapterId !== GLOBAL_SCOPE) return false;
     if (scopeFilter === 'ats' && r.adapterId === GLOBAL_SCOPE) return false;
+    // Legacy entries predate the origin field; they count as auto-captured, since the
+    // side panel has always tagged its own writes.
+    if (originFilter === 'user' && r.entry.origin !== 'user') return false;
+    if (originFilter === 'engine' && r.entry.origin === 'user') return false;
+    if (onlyRedundant && !r.redundant) return false;
     if (!filter) return true;
     const q = filter.toLowerCase();
     return (
@@ -1011,14 +1023,36 @@ function LearnedEntriesViewer() {
     );
   });
 
+  const narrowed = filtered.length < rows.length;
+  const redundantCount = rows.filter((r) => r.redundant).length;
+
+  const forgetShown = async () => {
+    if (
+      !confirm(
+        `Forget ${filtered.length} learned answer${filtered.length === 1 ? '' : 's'}?\n\n` +
+          'This only removes what OneClick remembered. Your profile is untouched, and any of ' +
+          'these questions will simply be answered from your profile (or asked again) next time.',
+      )
+    )
+      return;
+    setBulkBusy(true);
+    try {
+      await deleteLearnedEntries(filtered.map((r) => r.scopeKey));
+      await reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   return (
     <div className="mt-6 rounded-lg border border-slate-600 p-4">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-300">Learned answers</h3>
           <p className="text-[11px] text-slate-500">
-            Answers OneClick captured from your side-panel edits. Each is keyed by the field&apos;s
-            label + type, so the same question auto-fills on future forms.
+            Answers OneClick captured from your edits — in the side panel or straight on a job page.
+            Each is keyed by the field&apos;s label + type, so the same question auto-fills on
+            future forms.
           </p>
         </div>
         <span className="shrink-0 text-[11px] text-slate-500">
@@ -1037,13 +1071,46 @@ function LearnedEntriesViewer() {
         <select
           value={scopeFilter}
           onChange={(e) => setScopeFilter(e.target.value as 'all' | 'global' | 'ats')}
+          aria-label="Filter by scope"
           className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
         >
           <option value="all">All scopes</option>
           <option value="global">Global only</option>
           <option value="ats">Per-ATS only</option>
         </select>
+        <select
+          value={originFilter}
+          onChange={(e) => setOriginFilter(e.target.value as 'all' | 'user' | 'engine')}
+          aria-label="Filter by where the answer came from"
+          className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
+        >
+          <option value="all">Any source</option>
+          <option value="user">You typed it</option>
+          <option value="engine">Auto-captured</option>
+        </select>
       </div>
+
+      {redundantCount > 0 && (
+        <label className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400">
+          <input
+            type="checkbox"
+            checked={onlyRedundant}
+            onChange={(e) => setOnlyRedundant(e.target.checked)}
+          />
+          Only the {redundantCount} your profile already answers
+          <span className="text-slate-500">— safe to forget; the profile fills them anyway</span>
+        </label>
+      )}
+
+      {filtered.length > 0 && (narrowed || onlyRedundant) && (
+        <button
+          onClick={forgetShown}
+          disabled={bulkBusy}
+          className="mb-2 rounded border border-red-700/50 bg-red-950/40 px-2.5 py-1 text-[10px] font-medium text-red-300 transition hover:bg-red-900/40 disabled:opacity-50"
+        >
+          {bulkBusy ? 'Forgetting…' : `Forget all ${filtered.length} shown`}
+        </button>
+      )}
 
       {filtered.length === 0 ? (
         <p className="py-3 text-center text-[11px] text-slate-500">
@@ -1068,6 +1135,23 @@ function LearnedEntriesViewer() {
                     <span className="rounded bg-slate-700 px-1.5 py-0.5">
                       {r.adapterId === GLOBAL_SCOPE ? 'any site' : r.adapterId}
                     </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 ${
+                        r.entry.origin === 'user'
+                          ? 'bg-amber-900/50 text-amber-300'
+                          : 'bg-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {r.entry.origin === 'user' ? 'you typed it' : 'auto-captured'}
+                    </span>
+                    {r.redundant && (
+                      <span
+                        className="rounded bg-slate-700 px-1.5 py-0.5"
+                        title="Your profile already produces this exact answer, so forgetting it changes nothing."
+                      >
+                        already in your profile
+                      </span>
+                    )}
                     {r.entry.uses > 1 && <span>used {r.entry.uses}×</span>}
                     <span>· {new Date(r.entry.updatedAt).toLocaleDateString()}</span>
                   </div>

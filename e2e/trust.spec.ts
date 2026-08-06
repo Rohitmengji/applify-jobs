@@ -124,6 +124,85 @@ test.describe('Learned-store prune', () => {
   });
 });
 
+test.describe('Learned-answer triage', () => {
+  test('filters by source and forgets the whole filtered set', async ({ context, extensionId }) => {
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    await page.waitForLoadState('domcontentloaded');
+
+    // The shape a store ends up in after the observer bug: answers the user really typed,
+    // mixed with the engine's own fills that were wrongly stamped as user-typed.
+    await page.evaluate((profile) => {
+      const now = Date.now();
+      return chrome.storage.local.set({
+        profile,
+        onboardingDone: true,
+        learnedFields: {
+          'global::text|preferred name': {
+            key: null,
+            value: 'Janey',
+            uses: 4,
+            updatedAt: now,
+            origin: 'user',
+          },
+          'global::textarea|why do you want this role': {
+            key: null,
+            value: 'I like compilers.',
+            uses: 1,
+            updatedAt: now,
+            origin: 'user',
+          },
+          'global::text|first name': {
+            key: 'personal.firstName',
+            value: 'Jane',
+            uses: 9,
+            updatedAt: now,
+            origin: 'engine',
+          },
+          'lever::text|given name': {
+            key: 'personal.firstName',
+            value: 'Jane',
+            uses: 2,
+            updatedAt: now,
+            origin: 'engine',
+          },
+        },
+      });
+    }, PROFILE);
+
+    await page.reload();
+    await page.waitForLoadState('domcontentloaded');
+    await page.getByRole('button', { name: 'Training' }).first().click();
+
+    // Every entry is listed, and each says where it came from. Scoped to the row badges so
+    // the filter dropdown's own option labels can't satisfy the assertion.
+    const rows = page.getByRole('listitem');
+    await expect(rows.getByText('you typed it', { exact: true }).first()).toBeVisible();
+    await expect(rows.getByText('auto-captured', { exact: true }).first()).toBeVisible();
+
+    // Narrowing to auto-captured is what makes the bulk action safe to offer.
+    await page.getByLabel('Filter by where the answer came from').selectOption('engine');
+    const forget = page.getByRole('button', { name: /Forget all 2 shown/ });
+    await expect(forget).toBeVisible();
+
+    page.once('dialog', (d) => d.accept());
+    await forget.click();
+
+    await expect(page.getByRole('button', { name: /Forget all/ })).toBeHidden();
+
+    const remaining = await page.evaluate(async () => {
+      const r = await chrome.storage.local.get('learnedFields');
+      return Object.keys(r.learnedFields ?? {}).sort();
+    });
+    expect(remaining).toEqual([
+      'global::textarea|why do you want this role',
+      'global::text|preferred name',
+    ]);
+
+    await page.close();
+  });
+});
+
 test.describe('Wizard stop', () => {
   test('STOP is answered while a run holds the in-flight lock, and never advances the page', async ({
     context,

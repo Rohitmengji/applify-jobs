@@ -19,7 +19,8 @@ vi.stubGlobal('chrome', {
 });
 
 // Imported AFTER the mock so the module sees `chrome`.
-const { pruneRedundantLearned, getLearned } = await import('@/core/storage/learnStore');
+const { pruneRedundantLearned, getLearned, deleteLearnedEntries, isRedundantLearned } =
+  await import('@/core/storage/learnStore');
 
 const profile: Profile = ProfileSchema.parse({
   schemaVersion: 2,
@@ -120,5 +121,72 @@ describe('pruneRedundantLearned', () => {
     const res = await pruneRedundantLearned(profile);
 
     expect(res.removed).toBe(1);
+  });
+});
+
+// The triage viewer shows this per row and offers a bulk forget over the filtered set.
+// Its whole promise to the user is "safe to forget", so the classifier is pinned here.
+describe('isRedundantLearned', () => {
+  it('is true only when the profile reproduces the stored answer exactly', () => {
+    expect(
+      isRedundantLearned(
+        'global::text|first name',
+        { key: 'personal.firstName', value: 'Ada' },
+        profile,
+      ),
+    ).toBe(true);
+
+    expect(
+      isRedundantLearned(
+        'global::text|preferred name',
+        { key: 'personal.firstName', value: 'Augusta' },
+        profile,
+      ),
+    ).toBe(false);
+  });
+
+  it('is false for a literal answer, whatever it says', () => {
+    expect(
+      isRedundantLearned('global::textarea|why here', { key: null, value: 'Ada' }, profile),
+    ).toBe(false);
+  });
+
+  it('ignores the origin — a user-typed answer that matches is still redundant', () => {
+    // pruneRedundantLearned applies the origin guard itself; the classifier must not, or the
+    // viewer could never show entries the observer wrongly stamped as user-typed.
+    expect(
+      isRedundantLearned(
+        'global::text|legal first name',
+        { key: 'personal.firstName', value: 'Ada' },
+        profile,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('deleteLearnedEntries', () => {
+  beforeEach(() => {
+    delete store.learnedFields;
+  });
+
+  it('removes exactly the listed keys in one write', async () => {
+    seed({
+      'global::text|a': entry({ value: '1' }),
+      'global::text|b': entry({ value: '2' }),
+      'global::text|c': entry({ value: '3' }),
+    });
+
+    const removed = await deleteLearnedEntries(['global::text|a', 'global::text|c']);
+
+    expect(removed).toBe(2);
+    expect(Object.keys(await getLearned())).toEqual(['global::text|b']);
+  });
+
+  it('ignores keys that are not present and never throws', async () => {
+    seed({ 'global::text|a': entry({ value: '1' }) });
+
+    expect(await deleteLearnedEntries(['global::text|missing'])).toBe(0);
+    expect(await deleteLearnedEntries([])).toBe(0);
+    expect(Object.keys(await getLearned())).toHaveLength(1);
   });
 });
