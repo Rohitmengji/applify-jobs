@@ -199,13 +199,14 @@ async function callLLM(
     }
 
     if (provider === 'google') {
-      // Gemini v1beta generateContent — key travels in the query string per Google convention.
+      // Key goes in x-goog-api-key, never `?key=` — a query credential leaks into proxy
+      // and server access logs, which headers do not.
       const res = await fetch(
-        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             systemInstruction: { role: 'system', parts: [{ text: system }] },
             contents: [{ role: 'user', parts: [{ text: user }] }],
