@@ -1,8 +1,10 @@
+import { read, stamp } from './versioned';
 // Activity audit log — records what the extension did on each page.
 // Provides debugging visibility and user confidence that fills happened correctly.
 // Stored in chrome.storage.local, capped to prevent unbounded growth.
 
 const KEY = 'activityLog';
+const VERSION = 1;
 const MAX_ENTRIES = 500;
 
 export type ActivityType = 'detect' | 'fill' | 'draft' | 'wizard' | 'error' | 'cache-hit';
@@ -19,11 +21,11 @@ export interface ActivityEntry {
 
 async function getLog(): Promise<ActivityEntry[]> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as ActivityEntry[] | undefined) ?? [];
+  return read(raw[KEY], VERSION, [] as ActivityEntry[]);
 }
 
 async function saveLog(entries: ActivityEntry[]): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: entries });
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, entries) });
 }
 
 /** Add an activity entry to the log. */

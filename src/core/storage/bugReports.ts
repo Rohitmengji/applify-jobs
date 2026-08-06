@@ -1,8 +1,10 @@
+import { read, stamp } from './versioned';
 // Bug report storage — stores user-submitted reports locally in chrome.storage.local.
 // Reports include device info, screenshots, and ATS context. The developer reviews them
 // in the options "Bug Reports" tab and can export as GitHub issues.
 
 const KEY = 'bugReports';
+const VERSION = 1;
 
 export interface BugReport {
   id: string;
@@ -27,7 +29,7 @@ export interface BugReport {
 
 export async function getBugReports(): Promise<BugReport[]> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as BugReport[] | undefined) ?? [];
+  return read(raw[KEY], VERSION, [] as BugReport[]);
 }
 
 export async function saveBugReport(
@@ -43,7 +45,7 @@ export async function saveBugReport(
   reports.unshift(entry); // newest first
   // Cap at 50 reports to avoid bloating storage
   const capped = reports.slice(0, 50);
-  await chrome.storage.local.set({ [KEY]: capped });
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, capped) });
   return entry;
 }
 
@@ -51,12 +53,17 @@ export async function updateReportStatus(id: string, status: BugReport['status']
   const reports = await getBugReports();
   const report = reports.find((r) => r.id === id);
   if (report) report.status = status;
-  await chrome.storage.local.set({ [KEY]: reports });
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, reports) });
 }
 
 export async function deleteReport(id: string): Promise<void> {
   const reports = await getBugReports();
-  await chrome.storage.local.set({ [KEY]: reports.filter((r) => r.id !== id) });
+  await chrome.storage.local.set({
+    [KEY]: stamp(
+      VERSION,
+      reports.filter((r) => r.id !== id),
+    ),
+  });
 }
 
 /**

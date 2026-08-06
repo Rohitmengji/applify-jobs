@@ -1,3 +1,4 @@
+import { readPreserving, stamp } from './versioned';
 import type { LearnedMap } from '../engine/learn';
 import { scopeKey, GLOBAL_SCOPE, fieldFromScopeKey } from '../engine/learn';
 import { valueForKey } from '../engine/values';
@@ -10,11 +11,20 @@ import type { Profile, ProfileKey } from '../profile.schema';
 // same question can carry an ATS-specific answer while still being reusable elsewhere.
 
 const KEY = 'learnedFields';
+const VERSION = 1;
 const MAX_ENTRIES = 4000; // ~2 keys/answer (global + per-ATS) → ~2000 learned answers
 
 export async function getLearned(): Promise<LearnedMap> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as LearnedMap | undefined) ?? {};
+  // Never reset on an unrecognised version: these are answers the user typed by hand and
+  // would have to earn back one form at a time.
+  return readPreserving(raw[KEY], VERSION, {} as LearnedMap, (legacy) =>
+    legacy && typeof legacy === 'object' ? (legacy as LearnedMap) : {},
+  );
+}
+
+async function setLearned(map: LearnedMap): Promise<void> {
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, map) });
 }
 
 // Bound growth: when over cap, evict the stalest (least-recently-updated, then least-used).
@@ -51,7 +61,7 @@ export async function recordLearned(
       write(scopeKey(null, fingerprint), key, value); // global fallback
     }
     capMap(map);
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
   writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
@@ -101,7 +111,7 @@ export async function pruneRedundantLearned(
       delete map[k];
       removed++;
     }
-    if (removed) await chrome.storage.local.set({ [KEY]: map });
+    if (removed) await setLearned(map);
     return { removed, kept: Object.keys(map).length };
   });
   writeChain = run.then(
@@ -126,7 +136,7 @@ export async function deleteLearnedEntries(scopeKeys: string[]): Promise<number>
         removed++;
       }
     }
-    if (removed) await chrome.storage.local.set({ [KEY]: map });
+    if (removed) await setLearned(map);
     return removed;
   });
   writeChain = run.then(
@@ -145,7 +155,7 @@ export async function deleteLearnedEntry(scopeKey: string): Promise<void> {
     const map = await getLearned();
     if (!(scopeKey in map)) return;
     delete map[scopeKey];
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
   writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
@@ -161,7 +171,7 @@ export async function updateLearnedValue(scopeKey: string, value: string): Promi
     const prev = map[scopeKey];
     if (!prev) return;
     map[scopeKey] = { ...prev, value, updatedAt: Date.now() };
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
   writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
@@ -187,7 +197,7 @@ export async function importLearned(incoming: LearnedMap): Promise<number> {
     }
   }
   capMap(existing);
-  await chrome.storage.local.set({ [KEY]: existing });
+  await setLearned(existing);
   return imported;
 }
 

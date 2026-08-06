@@ -1,8 +1,10 @@
+import { read, stamp } from './versioned';
 // LLM usage tracking — persists call counts, estimated tokens, and cache hit rates
 // across service worker restarts. Used to show the user how their API budget is being
 // spent and where caching is saving money.
 
 const KEY = 'llmUsageStats';
+const VERSION = 1;
 
 export interface LlmCallRecord {
   type: 'mapping' | 'draft' | 'extract' | 'tailor' | 'coverLetter';
@@ -23,19 +25,17 @@ const MAX_RECORDS = 1000; // keep last 1000 call records
 
 async function getStats(): Promise<LlmUsageStats> {
   const raw = await chrome.storage.local.get(KEY);
-  return (
-    (raw[KEY] as LlmUsageStats | undefined) ?? {
-      calls: [],
-      totalCalls: 0,
-      totalTokens: 0,
-      cacheHits: 0,
-      cacheMisses: 0,
-    }
-  );
+  return read(raw[KEY], VERSION, {
+    calls: [],
+    totalCalls: 0,
+    totalTokens: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+  });
 }
 
 async function saveStats(stats: LlmUsageStats): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: stats });
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, stats) });
 }
 
 /** Record an LLM call (or cache hit). */

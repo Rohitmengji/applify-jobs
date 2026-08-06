@@ -1,5 +1,6 @@
 import type { Profile } from '../profile.schema';
 import { getProfile, saveProfile } from './profileStore';
+import { readPreserving, stamp } from './versioned';
 
 // Profile variants: store multiple named profiles (Frontend, Fullstack, AI Engineer, etc.)
 // and switch between them. The active profile is what gets used for filling.
@@ -7,6 +8,7 @@ import { getProfile, saveProfile } from './profileStore';
 // Stored in chrome.storage.local under 'profileVariants'.
 
 const KEY = 'profileVariants';
+const VERSION = 1;
 const ACTIVE_KEY = 'activeVariant';
 const MAX_VARIANTS = 20;
 
@@ -18,7 +20,15 @@ export interface ProfileVariant {
 
 export async function getVariants(): Promise<ProfileVariant[]> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as ProfileVariant[] | undefined) ?? [];
+  // Resetting this would orphan every `profile_<id>` blob it indexes, silently losing
+  // whole saved profiles.
+  return readPreserving(raw[KEY], VERSION, [] as ProfileVariant[], (legacy) =>
+    Array.isArray(legacy) ? (legacy as ProfileVariant[]) : [],
+  );
+}
+
+async function setVariants(variants: ProfileVariant[]): Promise<void> {
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, variants) });
 }
 
 export async function getActiveVariantId(): Promise<string | null> {
@@ -39,7 +49,7 @@ export async function saveVariant(name: string): Promise<ProfileVariant> {
     if (oldest) await chrome.storage.local.remove(`profile_${oldest.id}`);
   }
   variants.push(variant);
-  await chrome.storage.local.set({ [KEY]: variants });
+  await setVariants(variants);
 
   // Store the profile data under a variant-specific key
   await chrome.storage.local.set({ [`profile_${id}`]: profile });
@@ -71,7 +81,7 @@ export async function switchVariant(id: string): Promise<Profile | null> {
 export async function deleteVariant(id: string): Promise<void> {
   const variants = await getVariants();
   const filtered = variants.filter((v) => v.id !== id);
-  await chrome.storage.local.set({ [KEY]: filtered });
+  await setVariants(filtered);
   await chrome.storage.local.remove(`profile_${id}`);
 
   // If we deleted the active variant, clear the active marker
@@ -87,6 +97,6 @@ export async function renameVariant(id: string, name: string): Promise<void> {
   const v = variants.find((x) => x.id === id);
   if (v) {
     v.name = name;
-    await chrome.storage.local.set({ [KEY]: variants });
+    await setVariants(variants);
   }
 }

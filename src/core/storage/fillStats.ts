@@ -1,8 +1,10 @@
+import { read, stamp } from './versioned';
 // Field success rate tracking — records per-ATS fill statistics so the user
 // (and developer) can see which platforms have the most unmapped/failed fields.
 // Stored in chrome.storage.local, capped to prevent unbounded growth.
 
 const KEY = 'fillStats';
+const VERSION = 1;
 const MAX_ENTRIES = 500;
 
 export interface FillStat {
@@ -27,11 +29,11 @@ export interface AtsAggregation {
 
 async function getStats(): Promise<FillStat[]> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as FillStat[] | undefined) ?? [];
+  return read(raw[KEY], VERSION, [] as FillStat[]);
 }
 
 async function saveStats(stats: FillStat[]): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: stats });
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, stats) });
 }
 
 /** Record a fill session's stats. */

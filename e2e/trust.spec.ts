@@ -75,7 +75,12 @@ test.describe('Learned-store prune', () => {
 
     const remaining = await page.evaluate(async () => {
       const r = await chrome.storage.local.get('learnedFields');
-      return Object.keys(r.learnedFields ?? {}).sort();
+      // Seeded raw above (the pre-versioning shape); the store rewrites it inside a
+      // {__v, data} envelope on first write. Accept either so this asserts the answers,
+      // not the wrapper.
+      const v = r.learnedFields as { __v?: number; data?: unknown } | undefined;
+      const map = (v && '__v' in (v ?? {}) ? v.data : v) ?? {};
+      return Object.keys(map as Record<string, unknown>).sort();
     });
     expect(remaining).toEqual([
       'global::textarea|why do you want this role', // free text, no profile key
@@ -192,7 +197,12 @@ test.describe('Learned-answer triage', () => {
 
     const remaining = await page.evaluate(async () => {
       const r = await chrome.storage.local.get('learnedFields');
-      return Object.keys(r.learnedFields ?? {}).sort();
+      // Seeded raw above (the pre-versioning shape); the store rewrites it inside a
+      // {__v, data} envelope on first write. Accept either so this asserts the answers,
+      // not the wrapper.
+      const v = r.learnedFields as { __v?: number; data?: unknown } | undefined;
+      const map = (v && '__v' in (v ?? {}) ? v.data : v) ?? {};
+      return Object.keys(map as Record<string, unknown>).sort();
     });
     expect(remaining).toEqual([
       'global::textarea|why do you want this role',
