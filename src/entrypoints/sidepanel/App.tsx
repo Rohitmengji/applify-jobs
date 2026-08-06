@@ -850,9 +850,20 @@ export function App() {
           try {
             const vr = await sendToFrame(verifyTabId, 0, { type: 'VERIFY', uids: filledUids });
             if (vr?.type === 'VERIFY_RESULT' && vr.mismatches.length > 0) {
-              setNotice(
-                `${vr.mismatches.length} field${vr.mismatches.length === 1 ? '' : 's'} may not have stuck — review the page.`,
-              );
+              // Mark the actual rows rather than only counting them: a bare count leaves the
+              // user hunting a 24-field form for the 3 that slipped.
+              setFilledMap((m) => {
+                const next = { ...m };
+                for (const mm of vr.mismatches) {
+                  next[mm.uid] = {
+                    ok: false,
+                    error: mm.actual
+                      ? `Didn't stick — the page still shows "${mm.actual}". Fix it on the page.`
+                      : "Didn't stick — the page cleared this. Fix it on the page.",
+                  };
+                }
+                return next;
+              });
             }
           } catch {
             /* frame gone or extension reloaded — non-critical */
@@ -1440,21 +1451,38 @@ export function App() {
           </div>
         )}
 
-        {notice ? (
+        {/* A notice only takes over the panel when there is genuinely nothing to show.
+          Transient messages (undo result, save confirmation, tab switch) used to replace the
+          whole review table, hiding every field at the moment the user needed to check them. */}
+        {notice && fields.length === 0 ? (
           <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-gray-400">
             {notice}
           </div>
         ) : (
-          <ReviewTable
-            fields={fields}
-            filledMap={filledMap}
-            threshold={threshold}
-            answerBank={answerBank}
-            onChange={onChange}
-            onCommit={onCommit}
-            onDraft={onDraft}
-            onSaveAnswer={saveToAnswerBank}
-          />
+          <>
+            {notice && (
+              <div className="mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-[11px] text-slate-300">
+                <span className="flex-1">{notice}</span>
+                <button
+                  onClick={() => setNotice(null)}
+                  aria-label="Dismiss message"
+                  className="shrink-0 text-slate-500 transition hover:text-slate-300"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+            <ReviewTable
+              fields={fields}
+              filledMap={filledMap}
+              threshold={threshold}
+              answerBank={answerBank}
+              onChange={onChange}
+              onCommit={onCommit}
+              onDraft={onDraft}
+              onSaveAnswer={saveToAnswerBank}
+            />
+          </>
         )}
       </div>
 
