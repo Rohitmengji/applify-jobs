@@ -1,6 +1,8 @@
 import type { LearnedMap } from '../engine/learn';
-import { scopeKey, GLOBAL_SCOPE } from '../engine/learn';
-import type { ProfileKey } from '../profile.schema';
+import { scopeKey, GLOBAL_SCOPE, fieldFromScopeKey } from '../engine/learn';
+import { valueForKey } from '../engine/values';
+import { normLabel as norm } from '../engine/util';
+import type { Profile, ProfileKey } from '../profile.schema';
 
 // IMPLEMENTATION.md "Learning Engine" — persistence for learned field mappings, in
 // chrome.storage.local (local-only, like the profile). The pure logic is in engine/learn.ts.
@@ -32,6 +34,7 @@ let writeChain: Promise<void> = Promise.resolve();
 export async function recordLearned(
   entries: { fingerprint: string; key: ProfileKey | null; value: string }[],
   adapterId: string | null = null,
+  origin: 'user' | 'engine' = 'user',
 ): Promise<void> {
   if (entries.length === 0) return;
   const run = writeChain.then(async () => {
@@ -39,7 +42,9 @@ export async function recordLearned(
     const now = Date.now();
     const write = (k: string, key: ProfileKey | null, value: string) => {
       const prev = map[k];
-      map[k] = { key, value, uses: (prev?.uses ?? 0) + 1, updatedAt: now };
+      // A user answer outranks an engine one; never let a bulk fill downgrade a real answer.
+      const keptOrigin = prev?.origin === 'user' ? 'user' : origin;
+      map[k] = { key, value, uses: (prev?.uses ?? 0) + 1, updatedAt: now, origin: keptOrigin };
     };
     for (const { fingerprint, key, value } of entries) {
       if (adapterId) write(scopeKey(adapterId, fingerprint), key, value); // per-ATS
@@ -54,6 +59,43 @@ export async function recordLearned(
 
 export async function clearLearned(): Promise<void> {
   await chrome.storage.local.remove(KEY);
+}
+
+/**
+ * Drop learned entries that only restate what the profile already answers.
+ *
+ * Every bulk fill used to write one of these, so the store filled up with entries whose
+ * `key` re-resolves to exactly the value stored beside it. They change no fill outcome —
+ * `applyLearned` and `valueForKey` produce the same string either way — but they stamp the
+ * field `source: 'learned'`, which the review UI trusts and skips. Removing them is lossless
+ * by construction: anything the user typed, any answer that differs from the profile, and
+ * any free-text literal (`key === null`) is kept.
+ */
+export async function pruneRedundantLearned(
+  profile: Profile,
+): Promise<{ removed: number; kept: number }> {
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    let removed = 0;
+    for (const [k, entry] of Object.entries(map)) {
+      if (entry.origin === 'user') continue;
+      if (!entry.key) continue; // a literal answer — nothing in the profile reproduces it
+      const field = fieldFromScopeKey(k);
+      if (!field) continue;
+      const resolved = valueForKey(profile, entry.key, field);
+      if (resolved != null && norm(resolved) === norm(entry.value)) {
+        delete map[k];
+        removed++;
+      }
+    }
+    if (removed) await chrome.storage.local.set({ [KEY]: map });
+    return { removed, kept: Object.keys(map).length };
+  });
+  writeChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
 }
 
 /**

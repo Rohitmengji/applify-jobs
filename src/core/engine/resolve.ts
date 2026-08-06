@@ -4,7 +4,7 @@ import { matchAdapter } from './adapters';
 import { getProfile } from '../storage/profileStore';
 import { getLearned } from '../storage/learnStore';
 import { applyLearned } from './learn';
-import { valueForKey } from './values';
+import { valueForKey, totalExperienceYears } from './values';
 import { normLabel as norm } from './util';
 import type { DetectedField } from '../types';
 import type { Profile } from '../profile.schema';
@@ -103,24 +103,21 @@ function autoComputeValue(
     if (name) return { value: name, confidence: 0.93, reason: 'Composed: firstName + lastName' };
   }
 
-  // "Years of experience" / "Total experience" — calculate from earliest start date
+  // "Years of experience" / "Total experience" — summed from the actual employment spans
   if (
     /years? of experience|total experience|work experience/.test(label) &&
     field.kind === 'text'
   ) {
-    if (profile.experience.length > 0) {
-      const earliest = profile.experience
-        .map((e) => parseInt(e.startDate.slice(0, 4), 10))
-        .filter((y) => !isNaN(y))
-        .sort()[0];
-      if (earliest) {
-        const years = new Date().getFullYear() - earliest;
-        return {
-          value: String(years),
-          confidence: 0.88,
-          reason: `Auto-computed: ${years} years from ${earliest}`,
-        };
-      }
+    const years = totalExperienceYears(profile);
+    if (years != null) {
+      // ATS "years" inputs are almost always whole numbers; show the precise figure in the
+      // reason so the user can audit what was summed.
+      const rounded = Math.round(years);
+      return {
+        value: String(rounded),
+        confidence: 0.88,
+        reason: `Auto-computed: ${years} years across your employment history (gaps excluded)`,
+      };
     }
   }
 

@@ -63,9 +63,37 @@ describe('fieldFingerprint', () => {
       fieldFingerprint(fld('Country', { kind: 'text' })),
     );
   });
+
+  // Label-less forms (Rippling et al.) put the question in nearbyText and give the control a
+  // per-posting uuid for name/id — fingerprinting on the uuid means it never matches again.
+  it('prefers the nearby question text over a per-posting id', () => {
+    const withUuid = fld('', { kind: 'textarea' });
+    withUuid.signals.id = 'a3f9c1d2-77be-4e10-9c2f-0b1e5d6a8c44';
+    withUuid.signals.nearbyText = 'Why do you plan to leave your current job?';
+
+    const elsewhere = fld('Why do you plan to leave your current job?', { kind: 'textarea' });
+    expect(fieldFingerprint(withUuid)).toBe(fieldFingerprint(elsewhere));
+  });
 });
 
 describe('applyLearned', () => {
+  // A learned key whose profile slot is empty used to leave the field blank, throwing away
+  // the literal answer stored alongside it.
+  it('falls back to the remembered literal when the mapped profile key is empty', () => {
+    const f = fld('Portfolio URL');
+    const learned: LearnedMap = {
+      [scopeKey(null, fieldFingerprint(f))]: {
+        key: 'links.portfolio',
+        value: 'https://ada.dev',
+        uses: 2,
+        updatedAt: 0,
+      },
+    };
+    applyLearned([f], learned, profile);
+    expect(f.value).toBe('https://ada.dev');
+    expect(f.source).toBe('learned');
+  });
+
   it('fills an unmapped field from a learned profile-key entry (value re-resolved from profile)', () => {
     const f = fld('Mobile');
     const learned: LearnedMap = {
@@ -94,6 +122,23 @@ describe('applyLearned', () => {
     };
     applyLearned([f], learned, profile);
     expect(f.value).toBe('LinkedIn');
+    expect(f.source).toBe('learned');
+  });
+
+  // An adapter mapping is tuned for the site, so a learned *mapping* must not displace it —
+  // but a learned *literal* exists only because the user overruled that adapter by hand.
+  it('lets a user-corrected literal override an adapter fill', () => {
+    const f = fld('Preferred name', { source: 'adapter', mappedKey: 'personal.firstName' });
+    const learned: LearnedMap = {
+      [scopeKey(null, fieldFingerprint(f))]: {
+        key: null,
+        value: 'Ada L.',
+        uses: 1,
+        updatedAt: 0,
+      },
+    };
+    applyLearned([f], learned, profile, null);
+    expect(f.value).toBe('Ada L.');
     expect(f.source).toBe('learned');
   });
 
@@ -176,6 +221,28 @@ describe('learnableEntries', () => {
       fld('', { source: 'manual', value: 'x' }),
     ];
     expect(learnableEntries(fields)).toEqual([]);
+  });
+
+  // The correction bug: a user fixes a mis-mapped field, we stored the (wrong) profile key,
+  // and the next fill re-resolved the same wrong value from the profile — discarding the fix.
+  it('drops a mapping the committed value disproves and remembers the literal instead', () => {
+    const wrong = fld('Mobile number', {
+      source: 'manual',
+      mappedKey: 'personal.phone', // heuristic guessed phone; profile says 5551234
+      value: '+44 7700 900123', // ...the user typed something else
+    });
+    const out = learnableEntries([wrong], profile);
+    expect(out[0].key).toBeNull();
+    expect(out[0].value).toBe('+44 7700 900123');
+  });
+
+  it('keeps the mapping when the committed value confirms it', () => {
+    const right = fld('Mobile number', {
+      source: 'manual',
+      mappedKey: 'personal.phone',
+      value: '5551234',
+    });
+    expect(learnableEntries([right], profile)[0].key).toBe('personal.phone');
   });
 
   it('records adapter/heuristic hits so non-adapter sites benefit', () => {

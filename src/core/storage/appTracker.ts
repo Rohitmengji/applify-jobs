@@ -81,6 +81,9 @@ export function extractRole(doc: Document): string {
  * Log an application. Deduplicates by normalized URL within the SAME window findDuplicate
  * warns on (30 days), so re-filling a job you already applied to updates the existing entry
  * instead of creating a second history row.
+ *
+ * Logged as 'in-progress': the extension never submits, so a fill only proves the form was
+ * populated. `markSubmitted` promotes it to 'applied' once the user confirms they sent it.
  */
 export async function logApplication(
   opts: {
@@ -113,13 +116,36 @@ export async function logApplication(
     role: opts.role,
     url: normalizedUrl,
     atsType: opts.atsType,
-    status: 'applied',
+    status: 'in-progress',
     appliedAt: now,
     updatedAt: now,
     notes: '',
   };
   await db.applications.put(app);
   return app;
+}
+
+/**
+ * The user confirms they submitted the application at `url`. This is the only signal the
+ * extension has that a fill was actually correct — it never submits on its own.
+ */
+export async function markSubmitted(url: string): Promise<TrackedApplication | null> {
+  const normalizedUrl = normalizeUrl(url);
+  const now = Date.now();
+  const existing = await db.applications
+    .where('url')
+    .equals(normalizedUrl)
+    .reverse()
+    .sortBy('appliedAt');
+  const app = existing[0];
+  if (!app) return null;
+  await db.applications.update(app.id, { status: 'applied', appliedAt: now, updatedAt: now });
+  return { ...app, status: 'applied', appliedAt: now, updatedAt: now };
+}
+
+/** Applications the user has confirmed submitting on this ATS — 0 means "first time here". */
+export async function countSubmittedOn(atsType: string): Promise<number> {
+  return db.applications.filter((a) => a.atsType === atsType && a.status !== 'in-progress').count();
 }
 
 /** Get all applications, most recent first */
@@ -150,7 +176,9 @@ export async function findDuplicate(
   const result = await db.applications
     .where('url')
     .equals(normalizedUrl)
-    .filter((a) => a.appliedAt > cutoff)
+    // Only a confirmed submission is a duplicate — warning "you already applied" because you
+    // filled this same form five minutes ago and never sent it is just noise.
+    .filter((a) => a.appliedAt > cutoff && a.status !== 'in-progress')
     .first();
   return result ?? null;
 }

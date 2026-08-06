@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Profile } from '@/core/profile.schema';
-import { clearLearned, countLearned } from '@/core/storage/learnStore';
+import { clearLearned, countLearned, pruneRedundantLearned } from '@/core/storage/learnStore';
+import { getProfile } from '@/core/storage/profileStore';
 import {
   getCreditConfig,
   getCreditUsage,
@@ -137,6 +138,7 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
 
   // Credit system
   const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
+  const [pruneResult, setPruneResult] = useState<string | null>(null);
   const [creditLimit, setCreditLimit] = useState(0);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
@@ -426,15 +428,35 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
       <div className="flex items-center gap-3">
         <span className="text-sm text-slate-400">{learnedCount} fields remembered</span>
         <Button
+          onClick={async () => {
+            const { removed, kept } = await pruneRedundantLearned(await getProfile());
+            setLearnedCount(await countLearned());
+            setPruneResult(
+              removed === 0
+                ? 'Nothing to clean up — every remembered answer adds something.'
+                : `Removed ${removed} redundant ${removed === 1 ? 'entry' : 'entries'}; kept ${kept}.`,
+            );
+          }}
+        >
+          Clean up redundant answers
+        </Button>
+        <Button
           variant="danger"
           onClick={async () => {
             await clearLearned();
             setLearnedCount(0);
+            setPruneResult(null);
           }}
         >
           Forget learned fields
         </Button>
       </div>
+      <p className="text-xs text-slate-500">
+        Cleaning up removes only entries that repeat an answer your profile already gives — they
+        change nothing except marking the field as “learned”, which hides it from review. Answers
+        you typed and anything that differs from your profile are kept.
+      </p>
+      {pruneResult && <p className="text-xs text-teal-400">{pruneResult}</p>}
     </Section>
   );
 }
