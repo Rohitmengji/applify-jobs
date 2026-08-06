@@ -521,7 +521,9 @@ behaviour is non-blocking. A regression in the fill engine can merge to `main` g
 
 ### T-17 · LinkedIn and Indeed adapters — keep or cut? `[HUMAN]`
 
-**Priority:** P1 · **Size:** decision only · **Gap:** not in Part 4 — new finding
+**Priority:** P1 · **Size:** decision only · **Gap:** not in Part 4 — new finding ·
+**Status:** ⚠️ adapters already removed; rationale recorded as D-01 in `docs/DECISIONS.md`
+but the legal reading is **still pending a human**
 
 **Problem:** Both platforms have aggressive terms around automated interaction, and both are
 substantially more likely than any ATS vendor to issue a takedown or trigger a store delisting.
@@ -566,7 +568,7 @@ Apply the same treatment to `TrainingSection.tsx` (1,135 lines) as a follow-up.
 
 ### T-19 · Minimum viable storage versioning
 
-**Priority:** P1 · **Size:** M · **Gap:** A3
+**Priority:** P1 · **Size:** M · **Gap:** A3 · **Status:** ✅ done
 
 **Files:** `src/core/storage/*`
 
@@ -586,7 +588,7 @@ without throwing. Test covers the mismatch path.
 
 ### T-20 · Remove legacy untyped messaging helpers
 
-**Priority:** P1 · **Size:** M · **Gap:** A4
+**Priority:** P1 · **Size:** M · **Gap:** A4 · **Status:** ✅ done
 
 **Files:** `src/entrypoints/sidepanel/lib/messaging.ts`
 
@@ -616,7 +618,8 @@ render stays interactive.
 
 ### T-22 · Bug reports → prefilled GitHub issue, then opt-in error reporting
 
-**Priority:** P1 · **Size:** M · **Gaps:** O1, O2, O3
+**Priority:** P1 · **Size:** M · **Gaps:** O1, O2, O3 · **Status:** ✅ step 1 done — step 2
+(opt-in telemetry) deliberately not started; it needs evidence from real usage first
 
 **Change:** Two steps, in this order.
 
@@ -639,7 +642,8 @@ positioning. Do not ship Step 2 before Step 1 has produced evidence about what a
 
 ### T-23 · Tests for the untested core
 
-**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4
+**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4 · **Status:** 🟡 partial — router, cache and
+rate limiter covered; `parser/pdf.ts` and `renderResumePdf` still need real PDF bytes
 
 **Change:** In priority order:
 
@@ -656,7 +660,8 @@ immediately fails the build.
 
 ### T-24 · Complete the WCAG 2.1 AA pass
 
-**Priority:** P1 · **Size:** L · **Gaps:** X2–X7
+**Priority:** P1 · **Size:** L · **Gaps:** X2–X7 · **Status:** ✅ code done — manual NVDA /
+VoiceOver testing in a Chrome side panel still outstanding
 
 **Change:** After T-01, work through the remainder:
 

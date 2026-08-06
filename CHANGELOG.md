@@ -35,6 +35,12 @@ place.
 - **Bring-your-own-key only.** The admin panel, the credit system and the bundled shared API
   key are removed. Rate limiting, the daily budget and local usage tracking remain. Existing
   installs get a one-time notice; the shared key is deleted rather than adopted.
+- Every store now stamps a schema version. Logs, stats and caches reset on an unrecognised
+  version; learned answers and profile variants migrate instead, since the user cannot
+  regenerate them.
+- One typed messaging path. The untyped `sendToContent` / `sendToBackground` helpers and the
+  three raw `chrome.runtime.sendMessage` callers that had appeared alongside them are gone.
+- The E2E suite is now a required CI check rather than nightly and non-blocking.
 - The Gemini API key is sent in the `x-goog-api-key` header instead of a `?key=` query
   parameter, keeping it out of proxy and server access logs.
 - Failures that were silently swallowed now either surface to the user, land in the local
@@ -46,6 +52,13 @@ place.
 - Protected/EEO questions phrased as free text could be drafted by AI, swept into "Draft all",
   and written to the answer bank. They are now excluded at every entry point, including
   `onDraft` itself.
+- Bug reports exported to GitHub carried the full application URL, publishing which role the
+  user was applying for. Reduced to the hostname; screenshots are no longer implied to be
+  attached.
+- The onboarding modal had no focus management, so Tab walked out of it into the page
+  underneath. It is now a labelled, focus-trapped dialog that restores focus on close.
+- Validation errors and wizard failures are announced to screen readers rather than only
+  turning red. Disabled controls no longer signal state with opacity alone.
 - Answer-bank auto-saves were queued on an in-memory promise chain and never awaited, so a
   write in flight when the MV3 service worker was killed was silently lost. Writes are now
   read-back-verified with retry, and awaited before the response is sent.
