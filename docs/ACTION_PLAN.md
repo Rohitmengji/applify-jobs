@@ -214,7 +214,7 @@ into `docs/PERMISSIONS.md`.
 
 ### T-06 · Move the Gemini API key out of the query string
 
-**Priority:** P1 · **Size:** S · **Gap:** S4
+**Priority:** P1 · **Size:** S · **Gap:** S4 · **Status:** ✅ done
 
 **Files:** `src/core/llm/client.ts`
 
@@ -234,7 +234,7 @@ Gemini request has no `key` search param and does have the header.
 
 ### T-07 · Fix hardcoded `'en'` date locale
 
-**Priority:** P1 · **Size:** S · **Gap:** I2
+**Priority:** P1 · **Size:** S · **Gap:** I2 · **Status:** ✅ done
 
 **Files:** Analytics and Applications sections under `src/entrypoints/options/sections/`
 
