@@ -44,8 +44,10 @@ const errors = [];
 const warnings = [];
 
 // 1) Every fixture must correspond to a real adapter (allow the special "workday-sections"
-//    fixture which is a variant of the workday adapter).
+//    fixture which is a variant of the workday adapter). `generic-*` fixtures are exempt:
+//    they exist precisely to exercise the no-adapter path.
 for (const fixture of fixtureFiles) {
+  if (fixture.startsWith('generic-')) continue;
   const adapterName = fixture.replace(/-.*$/, ''); // "workday-sections" -> "workday"
   if (!adapterFiles.includes(adapterName)) {
     errors.push(

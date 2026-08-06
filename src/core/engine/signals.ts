@@ -197,6 +197,52 @@ export function getNearbyText(el: Element): string {
   return '';
 }
 
+// Vendor test hooks, in the order they should be trusted. These are written against the
+// form's semantics rather than its layout, so they survive redesigns that break selectors.
+const TEST_ID_ATTRS = ['data-automation-id', 'data-qa', 'data-testid', 'data-test-id'];
+
+function getTestId(el: Element): string {
+  for (const attr of TEST_ID_ATTRS) {
+    const v = el.getAttribute(attr);
+    if (v && v.trim()) return v.trim();
+  }
+  return '';
+}
+
+// The <legend> of the nearest enclosing <fieldset>, which for a radio/checkbox group is
+// frequently the only place the actual question appears.
+function getLegend(el: Element): string {
+  const fs = el.closest('fieldset');
+  if (!fs) return '';
+  const legend = fs.querySelector('legend');
+  return legend ? textOf(legend) : '';
+}
+
+// Row header for a control inside a grid-shaped form (skills matrices, experience tables).
+function getTableHeader(el: Element): string {
+  const cell = el.closest('td, th');
+  const row = cell?.closest('tr');
+  if (!row) return '';
+  const rowHeader = row.querySelector('th');
+  if (rowHeader && !rowHeader.contains(el)) {
+    const t = textOf(rowHeader);
+    if (t) return t;
+  }
+  return '';
+}
+
+function getDescribedBy(el: Element): string {
+  const ref = el.getAttribute('aria-describedby');
+  if (!ref) return '';
+  const parts = ref
+    .split(/\s+/)
+    .map((id) => byId(el, id))
+    .filter((n): n is Element => !!n && !el.contains(n))
+    .map((n) => textOf(n))
+    .filter(Boolean);
+  return parts.length ? clean(parts.join(' ')) : '';
+}
+
 export function extractSignals(el: Element): FieldSignals {
   const input = el as HTMLInputElement;
   const minLen = parseInt(el.getAttribute('minlength') ?? '', 10);
@@ -210,6 +256,10 @@ export function extractSignals(el: Element): FieldSignals {
     autocomplete: el.getAttribute('autocomplete') ?? '',
     nearbyText: getNearbyText(el),
     required: input.required || el.getAttribute('aria-required') === 'true',
+    testId: getTestId(el) || undefined,
+    legend: getLegend(el) || undefined,
+    tableHeader: getTableHeader(el) || undefined,
+    describedBy: getDescribedBy(el) || undefined,
     options: extractOptions(el),
     minLength: isNaN(minLen) ? undefined : minLen,
     maxLength: isNaN(maxLen) ? undefined : maxLen,
