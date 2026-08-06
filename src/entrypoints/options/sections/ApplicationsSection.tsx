@@ -194,6 +194,21 @@ export function ApplicationsSection() {
                           {app.notes}
                         </div>
                       )}
+                      {app.answers && app.answers.length > 0 && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[9px] text-indigo-400 hover:text-indigo-300">
+                            What you submitted ({app.answers.length})
+                          </summary>
+                          <dl className="mt-1 space-y-0.5">
+                            {app.answers.map((a) => (
+                              <div key={a.label} className="text-[9px] leading-tight">
+                                <dt className="text-slate-500">{a.label}</dt>
+                                <dd className="text-slate-300 break-words">{a.value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      )}
                       <div className="flex items-center gap-1 mt-1.5">
                         <select
                           value={app.status}

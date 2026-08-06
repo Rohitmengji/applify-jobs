@@ -15,6 +15,12 @@ export interface StoredBlob {
 export type ApplicationStatus =
   'applied' | 'in-progress' | 'interview' | 'rejected' | 'offer' | 'withdrawn';
 
+export interface SubmittedAnswer {
+  label: string;
+  value: string;
+  step?: number;
+}
+
 export interface TrackedApplication {
   id: string; // uuid
   company: string;
@@ -25,6 +31,10 @@ export interface TrackedApplication {
   appliedAt: number; // epoch ms
   updatedAt: number;
   notes: string;
+  // What was actually put in the form. "What salary did I tell them?" comes up in every
+  // negotiation, and the tracker previously recorded only that an application happened.
+  // Never includes protected/EEO fields — those are never filled, and never recorded.
+  answers?: SubmittedAnswer[];
 }
 
 class OcaDB extends Dexie {
@@ -34,6 +44,12 @@ class OcaDB extends Dexie {
     super('oneclick-apply');
     this.version(1).stores({ blobs: 'id, filename, createdAt' });
     this.version(2).stores({
+      blobs: 'id, filename, createdAt',
+      applications: 'id, company, url, appliedAt, status',
+    });
+    // v3 adds TrackedApplication.answers. Not indexed, so the schema string is unchanged
+    // and existing rows need no rewrite — they simply have no snapshot.
+    this.version(3).stores({
       blobs: 'id, filename, createdAt',
       applications: 'id, company, url, appliedAt, status',
     });

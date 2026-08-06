@@ -1,4 +1,4 @@
-import { db, type TrackedApplication } from './blobStore';
+import { db, type TrackedApplication, type SubmittedAnswer } from './blobStore';
 
 // Application tracker: logs each application the user fills so they can track
 // what they've applied to, avoid duplicates, and export their history.
@@ -91,6 +91,7 @@ export async function logApplication(
     role: string;
     url: string;
     atsType: string;
+    answers?: SubmittedAnswer[];
   },
   withinDays = 30,
 ): Promise<TrackedApplication | null> {
@@ -106,8 +107,11 @@ export async function logApplication(
     .first();
 
   if (existing) {
-    await db.applications.update(existing.id, { updatedAt: now });
-    return existing;
+    // A later step of the same application contributes more answers; merge by label so a
+    // multi-step wizard ends with the whole picture rather than only its last screen.
+    const merged = mergeAnswers(existing.answers, opts.answers);
+    await db.applications.update(existing.id, { updatedAt: now, answers: merged });
+    return { ...existing, answers: merged };
   }
 
   const app: TrackedApplication = {
@@ -120,9 +124,20 @@ export async function logApplication(
     appliedAt: now,
     updatedAt: now,
     notes: '',
+    answers: opts.answers ?? [],
   };
   await db.applications.put(app);
   return app;
+}
+
+function mergeAnswers(
+  prev: SubmittedAnswer[] | undefined,
+  next: SubmittedAnswer[] | undefined,
+): SubmittedAnswer[] {
+  const byLabel = new Map<string, SubmittedAnswer>();
+  for (const a of prev ?? []) byLabel.set(a.label, a);
+  for (const a of next ?? []) byLabel.set(a.label, a); // a re-fill wins
+  return [...byLabel.values()];
 }
 
 /**

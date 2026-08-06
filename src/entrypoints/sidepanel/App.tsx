@@ -816,6 +816,12 @@ export function App() {
             role: info.role,
             url: info.url,
             atsType: adapterId ?? 'generic',
+            answers: fields
+              // Invariant 4: protected fields are never filled, so there is nothing to
+              // record — and recording the question alongside an answer we did not give
+              // would be worse than useless.
+              .filter((f) => !isSensitiveField(f) && f.kind !== 'file' && f.value)
+              .map((f) => ({ label: questionText(f), value: f.value as string })),
           });
           setPendingSubmit({ url: info.url, label: `${info.role} — ${info.company}` });
           setSubmitted(false);
