@@ -18,7 +18,7 @@ import { startObserver, pauseObserver, resumeObserver } from '@/core/engine/obse
 import { startAutoDetect, pauseAutoDetect, resumeAutoDetect } from '@/core/engine/autoDetect';
 import { logError } from '@/core/errors';
 import type { ToContent, FromContent, ResolvedFill } from '@/core/messages';
-import type { DetectedField } from '@/core/types';
+import type { DetectedField, WizardStatus } from '@/core/types';
 
 // IMPLEMENTATION.md §15/§25 — runs inside the job page (and every iframe): detect,
 // fill, drive the wizard. Each frame handles DETECT/FILL for ITS OWN document and
@@ -123,12 +123,24 @@ export default defineContentScript({
 
     // In-flight lock — prevent concurrent DETECT/FILL/WIZARD from overlapping
     let inFlight = false;
+    // Set by WIZARD_STOP; polled by runWizard between steps.
+    let stopRequested = false;
 
     chrome.runtime.onMessage.addListener((msg: ToContent, _sender, sendResponse) => {
       (async () => {
         // PING is always allowed (side panel health check)
         if (msg.type === 'PING') {
           sendResponse({ type: 'PONG' } satisfies FromContent);
+          return;
+        }
+        // STOP must bypass the in-flight lock and never take it — the run it cancels is
+        // exactly what holds the lock, so a guarded STOP could never be delivered.
+        if (msg.type === 'WIZARD_STOP') {
+          stopRequested = true;
+          sendResponse({
+            type: 'STATUS',
+            status: { phase: 'stopped', step: -1 },
+          } satisfies FromContent);
           return;
         }
         // Block concurrent operations (except PING and GET_PAGE_INFO)
@@ -385,6 +397,7 @@ export default defineContentScript({
 
             case 'WIZARD_RUN': {
               pauseAutoDetect(); // wizard owns the entire multi-step run
+              stopRequested = false;
               const adapter = matchAdapter(new URL(location.href), document);
               if (!adapter) {
                 // The finally clause skips WIZARD_RUN (the run releases the lock in its
@@ -405,11 +418,24 @@ export default defineContentScript({
                 type: 'STATUS',
                 status: { phase: 'filling', step: 0 },
               } satisfies FromContent);
-              void runWizard(adapter, (status) => broadcast({ type: 'STATUS', status }), fillStep)
+              // The run's final status ('review'/'stopped'/'error') is what the side panel
+              // shows the user; a blanket 'idle' on completion would erase it.
+              let lastPhase: WizardStatus['phase'] = 'filling';
+              void runWizard(
+                adapter,
+                (status) => {
+                  lastPhase = status.phase;
+                  broadcast({ type: 'STATUS', status });
+                },
+                fillStep,
+                undefined,
+                () => stopRequested,
+              )
                 .then(() => {
                   inFlight = false;
                   resumeAutoDetect(true);
-                  broadcast({ type: 'STATUS', status: { phase: 'idle' } });
+                  if (lastPhase === 'filling' || lastPhase === 'ready')
+                    broadcast({ type: 'STATUS', status: { phase: 'idle' } });
                 })
                 .catch(() => {
                   inFlight = false;

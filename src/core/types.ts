@@ -57,4 +57,5 @@ export type WizardStatus =
   | { phase: 'ready'; step: number; totalSteps?: number }
   | { phase: 'filling'; step: number }
   | { phase: 'review'; step: number }
+  | { phase: 'stopped'; step: number }
   | { phase: 'error'; message: string };

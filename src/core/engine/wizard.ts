@@ -30,13 +30,20 @@ export function waitForDomSettle(
 
 // Wizard runner. `fillStep` fills the currently-rendered step (wired up by the
 // content script: re-detect, report to the side panel, fill each field).
+// `shouldStop` is polled at each point the run is about to act, so the user can halt an
+// autonomous multi-page run without waiting for it to finish.
 export async function runWizard(
   adapter: SiteAdapter,
   emitStatus: (s: WizardStatus) => void,
   fillStep: () => Promise<void>,
   maxSteps = 15,
+  shouldStop: () => boolean = () => false,
 ): Promise<void> {
   for (let step = 0; step < maxSteps; step++) {
+    if (shouldStop()) {
+      emitStatus({ phase: 'stopped', step });
+      return;
+    }
     if (adapter.isReviewStep?.(document)) {
       emitStatus({ phase: 'review', step });
       return;
@@ -44,6 +51,11 @@ export async function runWizard(
     emitStatus({ phase: 'filling', step });
     await fillStep();
 
+    // Re-check before advancing: clicking Next leaves the page the user was reviewing.
+    if (shouldStop()) {
+      emitStatus({ phase: 'stopped', step });
+      return;
+    }
     const next = adapter.findNextButton?.(document);
     if (!next) {
       emitStatus({ phase: 'review', step }); // no next → treat as end

@@ -3,10 +3,13 @@ interface Props {
   hasFields: boolean;
   multiStep: boolean;
   canUndo?: boolean;
+  /** A multi-step run is in flight and can be halted. */
+  running?: boolean;
   onFill: () => void;
   onFillAndNext: () => void;
   onNext: () => void;
   onRun: () => void;
+  onStop?: () => void;
   onUndo?: () => void;
 }
 
@@ -15,10 +18,12 @@ export function FillButton({
   hasFields,
   multiStep,
   canUndo = false,
+  running = false,
   onFill,
   onFillAndNext,
   onNext,
   onRun,
+  onStop,
   onUndo,
 }: Props) {
   return (
@@ -61,13 +66,23 @@ export function FillButton({
           >
             Next step
           </button>
-          <button
-            onClick={onRun}
-            disabled={busy}
-            className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
-          >
-            Run to review
-          </button>
+          {running && onStop ? (
+            <button
+              onClick={onStop}
+              title="Stop before the next page — anything already filled stays as it is"
+              className="flex-1 rounded-xl border border-red-600/60 bg-red-900/40 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-900/70"
+            >
+              ⏹ Stop
+            </button>
+          ) : (
+            <button
+              onClick={onRun}
+              disabled={busy}
+              className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+              Run to review
+            </button>
+          )}
         </div>
       )}
 
