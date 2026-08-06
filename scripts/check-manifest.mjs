@@ -35,9 +35,16 @@ for (const banned of ['unsafe-eval', 'unsafe-inline', 'http:', 'https://']) {
   if (csp?.includes(banned)) failures.push(`CSP contains "${banned}".`);
 }
 
+// The store rejects a re-upload with a version it has already seen, so a manifest that
+// silently disagrees with package.json is a release-day failure.
+const pkgVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
+if (manifest.version !== pkgVersion) {
+  failures.push(`version drift: manifest ${manifest.version} vs package.json ${pkgVersion}.`);
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`✗ ${f}`);
   process.exit(1);
 }
 
-console.log(`✓ manifest check passed (CSP: ${csp})`);
+console.log(`✓ manifest check passed (v${manifest.version}, CSP: ${csp})`);

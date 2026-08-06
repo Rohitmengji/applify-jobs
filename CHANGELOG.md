@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to OneClick Apply are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The version lives in `package.json` and is read from there by `wxt.config.ts` — bump it in one
+place.
+
+## [Unreleased]
+
+### Added
+
+- **Delete all my data** (Settings → Danger zone). Clears both extension storage areas and
+  drops the IndexedDB database in one irreversible action, with a backup offered first.
+- Explicit `content_security_policy` in the manifest, plus a post-build check that fails if it
+  drifts or gains `unsafe-eval` / `unsafe-inline` / a remote script origin.
+- Visible keyboard focus rings (`:focus-visible`) across the side panel, options and modals —
+  previously there were none anywhere, a WCAG 2.4.7 failure.
+- Save confirmation in the options page, timestamped, transient and announced to screen
+  readers.
+- Generic-matcher signals: vendor test hooks (`data-automation-id` / `-qa` / `-testid`),
+  `<fieldset><legend>`, table row headers and `aria-describedby` help text. Machine attributes
+  are token-split before matching, and generated ids (`:r3a:`, `mui-4821`) are ignored rather
+  than scored. Generic-path coverage across the fixture corpus rose 85% → 94%.
+- Coverage, empty-catch, focus-ring and hardcoded-locale regression guards in the test suite.
+
+### Changed
+
+- **Bring-your-own-key only.** The admin panel, the credit system and the bundled shared API
+  key are removed. Rate limiting, the daily budget and local usage tracking remain. Existing
+  installs get a one-time notice; the shared key is deleted rather than adopted.
+- The Gemini API key is sent in the `x-goog-api-key` header instead of a `?key=` query
+  parameter, keeping it out of proxy and server access logs.
+- Failures that were silently swallowed now either surface to the user, land in the local
+  error log, or carry a comment explaining why they are ignorable.
+- Dates follow the browser locale instead of a hardcoded `'en'`.
+
+### Fixed
+
+- Protected/EEO questions phrased as free text could be drafted by AI, swept into "Draft all",
+  and written to the answer bank. They are now excluded at every entry point, including
+  `onDraft` itself.
+
+### Removed
+
+- `src/entrypoints/admin/`, `adminConfig`, `credits` (~1,700 lines). Bundle 3.47 MB → 3.3 MB.
+
+## [0.3.0]
+
+Initial documented baseline: field detection across all frames, site adapters plus a generic
+heuristic matcher, repeatable-section filling, the multi-step wizard, optional LLM assist, the
+learning engine, and the local application tracker.

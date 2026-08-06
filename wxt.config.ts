@@ -1,5 +1,6 @@
 import { defineConfig } from 'wxt';
 import { ATS_MATCH_PATTERNS } from './src/core/atsHosts';
+import { version } from './package.json';
 
 // WXT generates manifest.json from this config + the entrypoint files.
 // Content-script registration lives in src/entrypoints/content.ts (WXT convention).
@@ -19,7 +20,8 @@ export default defineConfig({
     name: 'OneClick Apply',
     description:
       'Fill job application forms across every ATS with one click. You review and submit -- the extension never auto-submits.',
-    version: '0.3.0',
+    // Single source of truth: bump it in package.json, not here.
+    version,
     permissions: [
       'storage', // profile + settings
       'sidePanel', // the review surface
