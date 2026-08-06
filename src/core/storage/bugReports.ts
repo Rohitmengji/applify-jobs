@@ -67,19 +67,25 @@ export async function deleteReport(id: string): Promise<void> {
 }
 
 /**
- * Export an approved report as a GitHub issue markdown body.
- * Ready to paste into `gh issue create` or the GitHub web UI.
+ * Export a report as a GitHub issue markdown body.
+ *
+ * This lands in a public tracker, so it carries only what a maintainer needs to reproduce:
+ * environment, which ATS, counts, field labels (the employer's wording) and whatever the
+ * user wrote. Never a field value, never an answer, never the screenshot.
+ *
+ * The site is reduced to its hostname. A full application URL names the specific role and,
+ * with the timestamp beside it, can identify the applicant.
  */
 export function reportToGitHubIssue(report: BugReport): string {
   const lines = [
     `## Bug Report: ${report.title}`,
     '',
-    `**URL:** ${report.url}`,
+    `**Site:** ${hostOf(report.url)}`,
     `**ATS:** ${report.adapterId ?? 'generic/internal'}`,
     `**Fields:** ${report.fieldsDetected} detected, ${report.fieldsFilled} filled`,
     '',
     '### Description',
-    report.description,
+    report.description || '_No description provided._',
     '',
     '### Environment',
     `- **Browser:** ${report.browser}`,
@@ -96,7 +102,20 @@ export function reportToGitHubIssue(report: BugReport): string {
     }
   }
   if (report.screenshotDataUrl) {
-    lines.push('', '### Screenshot', '*(attached as image)*');
+    lines.push(
+      '',
+      '### Screenshot',
+      '_Captured locally and deliberately not included — attach it yourself if it helps and contains nothing private._',
+    );
   }
+  lines.push('', '<sub>Filed from the extension. No field values or answers are included.</sub>');
   return lines.join('\n');
+}
+
+function hostOf(raw: string): string {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return '(unparseable)';
+  }
 }
