@@ -4,6 +4,7 @@ import type { FromContent, FromBackground, ResolvedFill } from '@/core/messages'
 import type { ProfileKey, SavedAnswer } from '@/core/profile.schema';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile, putBlob } from '@/core/storage/blobStore';
+import { logError } from '@/core/errors';
 import { recordLearned, countLearned } from '@/core/storage/learnStore';
 import {
   logApplication,
@@ -348,11 +349,16 @@ export function App() {
         best?.adapterId ?? 'generic',
         `Detected ${merged.length} fields (${merged.filter((f) => f.mappedKey).length} mapped)`,
         merged.length,
+        // Failure to log must not cascade into a second failure to log.
       ).catch(() => {});
 
       // Fetch page info (company/role/description/url) ONCE and reuse it for progress
       // restore, duplicate detection, the job-match pre-check, and cover-letter drafting.
-      const pi = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' }).catch(() => null);
+      const pi = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' }).catch((e) => {
+        // Everything downstream degrades quietly when this is null, so leave a trail.
+        void logError({ component: 'panel', message: `page info failed: ${String(e)}` });
+        return null;
+      });
       const pageInfo = pi?.type === 'PAGE_INFO' ? pi : null;
 
       if (pageInfo) {
@@ -831,6 +837,7 @@ export function App() {
             adapterId ?? 'generic',
             `Filled ${filled}/${totalFields} fields at ${info.company} — ${info.role}${failed > 0 ? ` (${failed} failed)` : ''}`,
             filled,
+            // Failure to log must not cascade into a second failure to log.
           ).catch(() => {});
         } else {
           await clearFillProgress(); // no URL available — best-effort clear

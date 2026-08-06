@@ -1,5 +1,6 @@
 import { classifyKind, extractSignals } from './signals';
 import { fieldFingerprint, shouldLearn } from './learn';
+import { logError } from '../errors';
 import type { DetectedField } from '../types';
 
 // Passive interaction observer — watches the user fill fields manually (typing, selecting,
@@ -119,7 +120,10 @@ function recordField(el: HTMLElement) {
       entries: [{ fingerprint, key: null, value }],
       adapterId,
     })
-    .catch(() => {});
+    .catch((e) => {
+      // A dropped answer is invisible to the user until it fails to autofill weeks later.
+      void logError({ component: 'content', message: `learn dispatch failed: ${String(e)}` });
+    });
 }
 
 function handleChange(e: Event) {

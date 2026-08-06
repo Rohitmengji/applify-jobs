@@ -39,9 +39,11 @@ const HANDLED = new Set<ToBackground['type']>([
 
 export default defineBackground(() => {
   // Open the side panel when the toolbar icon is clicked.
+  // Absent on older Chrome; the user can still open the panel from the context menu.
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 
   // Prune app tracker entries older than 1 year on startup (non-blocking, best-effort).
+  // A failed prune costs disk, not correctness, and retries on the next startup.
   import('@/core/storage/appTracker').then((m) => m.pruneOldApplications()).catch(() => {});
 
   // Serialize answer-bank auto-saves so concurrent LLM draft responses can't overwrite
@@ -63,6 +65,7 @@ export default defineBackground(() => {
   function disarmKeepAlive() {
     inflightLLM = Math.max(0, inflightLLM - 1);
     if (inflightLLM === 0) {
+      // Nothing to recover: a stale keep-alive alarm only wakes an idle worker.
       chrome.alarms.clear(KEEPALIVE_ALARM).catch(() => {});
     }
   }
@@ -138,12 +141,14 @@ export default defineBackground(() => {
     if (msg?.type === 'DETECTED' && sender.tab?.id) {
       const count = (msg.fields as unknown[])?.length ?? 0;
       const text = count > 0 ? String(count) : '';
+      // Badge writes race tab teardown; a lost badge is cosmetic and self-corrects.
       chrome.action.setBadgeText({ text, tabId: sender.tab.id }).catch(() => {});
       chrome.action
         .setBadgeBackgroundColor({
           color: count > 0 ? '#6d28d9' : '#9ca3af',
           tabId: sender.tab.id,
         })
+        // Cosmetic, same as above.
         .catch(() => {});
     }
     if (msg?.type === 'LEARN_FIELD' && msg.entries) {
@@ -155,6 +160,7 @@ export default defineBackground(() => {
   // Clear badge when switching to a tab without detected fields
   chrome.tabs.onActivated.addListener(async ({ tabId }) => {
     const text = await chrome.action.getBadgeText({ tabId }).catch(() => '');
+    // Cosmetic, and the tab may already be gone.
     if (!text) chrome.action.setBadgeText({ text: '' }).catch(() => {});
   });
 
@@ -285,7 +291,7 @@ export default defineBackground(() => {
                       await saveProfile(updated);
                     }
                   });
-                  answerSaveChain = run.catch(() => {});
+                  answerSaveChain = run.catch(() => {}); // keep the chain alive even if one write fails
                 }
               }
             } catch (e) {

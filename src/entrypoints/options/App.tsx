@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import { ProfileSchema, type Profile } from '@/core/profile.schema';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
+import { logError } from '@/core/errors';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
 import { computeProfileCompleteness } from '@/core/engine/completeness';
 import { Button, type SectionProps } from './components/ui';
@@ -114,7 +115,11 @@ export function App() {
     if (!draft || saved) return;
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = setTimeout(() => {
-      chrome.storage.session.set({ profileDraft: draft }).catch(() => {});
+      // Silently losing this means crash recovery has stopped working while still being
+      // advertised, so record it rather than shrug.
+      chrome.storage.session.set({ profileDraft: draft }).catch((e) => {
+        void logError({ component: 'options', message: `draft autosave failed: ${String(e)}` });
+      });
     }, 2000);
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
@@ -196,15 +201,23 @@ export function App() {
       return;
     }
     let text = '';
+    let readError = '';
     const looksPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (looksPdf) {
-      const { extractPdfText } = await import('@/core/parser/pdf');
-      text = await extractPdfText(file).catch(() => '');
-    } else {
-      text = await file.text().catch(() => '');
+    try {
+      text = looksPdf
+        ? await (await import('@/core/parser/pdf')).extractPdfText(file)
+        : await file.text();
+    } catch (e) {
+      readError = e instanceof Error ? e.message : String(e);
     }
     if (!text.trim()) {
-      setErrors(['No text could be extracted (the résumé may be a scanned image).']);
+      // Distinguish "we could not open it" from "we opened it and it had no text" — the
+      // scanned-image guess is wrong and unactionable for an encrypted or corrupt file.
+      setErrors([
+        readError
+          ? `Couldn't read ${file.name}: ${readError}. Try re-uploading it, or paste the text into your profile directly.`
+          : `No text could be extracted from ${file.name} — it may be a scanned image rather than a text PDF.`,
+      ]);
       setInfo('');
       return;
     }

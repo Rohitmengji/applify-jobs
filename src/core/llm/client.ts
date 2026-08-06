@@ -300,6 +300,7 @@ export async function mapFieldsWithLLM(
     }
 
     // Persist new results to cache for future calls
+    // Cache write is an optimisation; a failed write costs one extra call next time.
     await setCachedMappings(misses, results).catch(() => {});
 
     // Track usage: estimate ~150 tokens per field in the batch

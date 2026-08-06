@@ -62,14 +62,32 @@ export async function clearLearned(): Promise<void> {
 }
 
 /**
+ * Does this entry only restate what the profile already answers?
+ *
+ * Such an entry changes no fill outcome — `applyLearned` and `valueForKey` produce the same
+ * string either way — but it stamps the field `source: 'learned'`, which the review UI trusts
+ * and skips. A literal answer (`key === null`) is never redundant: nothing in the profile
+ * reproduces it.
+ */
+export function isRedundantLearned(
+  scopeKey: string,
+  entry: { key: ProfileKey | null; value: string },
+  profile: Profile,
+): boolean {
+  if (!entry.key) return false;
+  const field = fieldFromScopeKey(scopeKey);
+  if (!field) return false;
+  const resolved = valueForKey(profile, entry.key, field);
+  return resolved != null && norm(resolved) === norm(entry.value);
+}
+
+/**
  * Drop learned entries that only restate what the profile already answers.
  *
  * Every bulk fill used to write one of these, so the store filled up with entries whose
- * `key` re-resolves to exactly the value stored beside it. They change no fill outcome —
- * `applyLearned` and `valueForKey` produce the same string either way — but they stamp the
- * field `source: 'learned'`, which the review UI trusts and skips. Removing them is lossless
- * by construction: anything the user typed, any answer that differs from the profile, and
- * any free-text literal (`key === null`) is kept.
+ * `key` re-resolves to exactly the value stored beside it. Removing them is lossless by
+ * construction: anything the user typed, any answer that differs from the profile, and any
+ * free-text literal is kept.
  */
 export async function pruneRedundantLearned(
   profile: Profile,
@@ -79,17 +97,37 @@ export async function pruneRedundantLearned(
     let removed = 0;
     for (const [k, entry] of Object.entries(map)) {
       if (entry.origin === 'user') continue;
-      if (!entry.key) continue; // a literal answer — nothing in the profile reproduces it
-      const field = fieldFromScopeKey(k);
-      if (!field) continue;
-      const resolved = valueForKey(profile, entry.key, field);
-      if (resolved != null && norm(resolved) === norm(entry.value)) {
+      if (!isRedundantLearned(k, entry, profile)) continue;
+      delete map[k];
+      removed++;
+    }
+    if (removed) await chrome.storage.local.set({ [KEY]: map });
+    return { removed, kept: Object.keys(map).length };
+  });
+  writeChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+/**
+ * Delete many entries in one write. The viewer's bulk "forget" runs over a filtered set that
+ * can be thousands of keys; one write per key would be thousands of storage round trips.
+ */
+export async function deleteLearnedEntries(scopeKeys: string[]): Promise<number> {
+  if (scopeKeys.length === 0) return 0;
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    let removed = 0;
+    for (const k of scopeKeys) {
+      if (k in map) {
         delete map[k];
         removed++;
       }
     }
     if (removed) await chrome.storage.local.set({ [KEY]: map });
-    return { removed, kept: Object.keys(map).length };
+    return removed;
   });
   writeChain = run.then(
     () => {},
@@ -109,7 +147,7 @@ export async function deleteLearnedEntry(scopeKey: string): Promise<void> {
     delete map[scopeKey];
     await chrome.storage.local.set({ [KEY]: map });
   });
-  writeChain = run.catch(() => {});
+  writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
 }
 
@@ -125,7 +163,7 @@ export async function updateLearnedValue(scopeKey: string, value: string): Promi
     map[scopeKey] = { ...prev, value, updatedAt: Date.now() };
     await chrome.storage.local.set({ [KEY]: map });
   });
-  writeChain = run.catch(() => {});
+  writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
 }
 
