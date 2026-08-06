@@ -101,6 +101,7 @@ type BackgroundResponseMap = {
   LLM_TAILOR_RESUME: Extract<FromBackground, { type: 'LLM_TAILOR_RESULT' }>;
   LLM_TEST: Extract<FromBackground, { type: 'LLM_TEST_RESULT' }>;
   GET_PROFILE: Extract<FromBackground, { type: 'PROFILE' }>;
+  CAPTURE_TAB: Extract<FromBackground, { type: 'CAPTURE_TAB_RESULT' }>;
 };
 
 /**
@@ -123,14 +124,6 @@ export function sendTypedToBackground<
   T extends ToBackground & { type: keyof BackgroundResponseMap },
 >(msg: T): Promise<BackgroundResponseMap[T['type']]> {
   return chrome.runtime.sendMessage(msg) as Promise<BackgroundResponseMap[T['type']]>;
-}
-
-// Legacy untyped helpers (still used in existing code; prefer sendTyped* for new code)
-export function sendToContent<R = FromContent>(tabId: number, msg: ToContent): Promise<R> {
-  return chrome.tabs.sendMessage(tabId, msg) as Promise<R>;
-}
-export function sendToBackground<R = FromBackground>(msg: ToBackground): Promise<R> {
-  return chrome.runtime.sendMessage(msg) as Promise<R>;
 }
 
 // In the content script, listen with:

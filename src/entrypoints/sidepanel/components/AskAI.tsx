@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { sendToBackground } from '../lib/messaging';
-import type { FromBackground } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 
 /**
  * "Ask AI" section: paste any question from a job application,
@@ -21,7 +20,7 @@ export function AskAI() {
     setSource('none');
     setCopied(false);
     try {
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_DRAFT_ANSWER',
         uid: 'ask-ai-manual',
         question: question.trim(),

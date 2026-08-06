@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DetectedField, FillSource, WizardStatus } from '@/core/types';
-import type { FromContent, FromBackground, ResolvedFill } from '@/core/messages';
+import type { FromContent, ResolvedFill } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 import type { ProfileKey, SavedAnswer } from '@/core/profile.schema';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile, putBlob } from '@/core/storage/blobStore';
@@ -36,7 +37,6 @@ import { valueForKey } from '@/core/engine/values';
 import { coerceValueForField, extractNumber } from '@/core/engine/fill';
 import {
   sendToFrame,
-  sendToBackground,
   frameIds,
   fileToB64,
   activeTabId,
@@ -213,7 +213,7 @@ export function App() {
       if (candidates.length === 0) return out;
       const batch = candidates.slice(0, 10); // cap per-detection LLM batch
 
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_MAP_FIELDS',
         unresolved: batch.map((f) => ({ uid: f.uid, signals: f.signals })),
       });
@@ -486,7 +486,7 @@ export function App() {
             const company = pageInfo.company;
             const role = pageInfo.role;
             if (company || role) {
-              const res = await sendToBackground<FromBackground>({
+              const res = await sendTypedToBackground({
                 type: 'LLM_COVER_LETTER',
                 company,
                 role,
@@ -661,7 +661,7 @@ export function App() {
           }
         }
         // For other number fields, ask LLM but instruct it to return ONLY a number
-        const res = await sendToBackground<FromBackground>({
+        const res = await sendTypedToBackground({
           type: 'LLM_DRAFT_ANSWER',
           uid: field.uid,
           question: `[FIELD TYPE: number - respond with ONLY a single number, no text] ${question}`,
@@ -692,7 +692,7 @@ export function App() {
         const company = info?.type === 'PAGE_INFO' ? info.company : '';
         const role = info?.type === 'PAGE_INFO' ? info.role : '';
         const description = info?.type === 'PAGE_INFO' ? info.description : undefined;
-        const res = await sendToBackground<FromBackground>({
+        const res = await sendTypedToBackground({
           type: 'LLM_COVER_LETTER',
           company: company || 'the company',
           role: role || 'this role',
@@ -724,7 +724,7 @@ export function App() {
         fieldContext += `[MIN ${minLength} characters required] `;
       }
 
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_DRAFT_ANSWER',
         uid: field.uid,
         question: `${fieldContext}${question}`,
@@ -1050,7 +1050,7 @@ export function App() {
       const company = info?.type === 'PAGE_INFO' ? info.company : 'the company';
       const role = info?.type === 'PAGE_INFO' ? info.role : 'this role';
       const description = info?.type === 'PAGE_INFO' ? info.description : undefined;
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_COVER_LETTER',
         company,
         role,
@@ -1131,7 +1131,7 @@ export function App() {
         description: info?.type === 'PAGE_INFO' ? info.description : undefined,
       };
 
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_TAILOR_RESUME',
         jobInfo,
         baseText,

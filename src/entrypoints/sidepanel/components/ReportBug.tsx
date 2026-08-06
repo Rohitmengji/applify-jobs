@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { saveBugReport } from '@/core/storage/bugReports';
-import type { FromBackground } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 
 interface Props {
   adapterId: string | null;
@@ -37,9 +37,7 @@ export function ReportBug({
     setCaptureError('');
     try {
       // Use background worker to capture (side panel doesn't have direct tab capture permission)
-      const res = (await chrome.runtime.sendMessage({
-        type: 'CAPTURE_TAB',
-      })) as FromBackground;
+      const res = await sendTypedToBackground({ type: 'CAPTURE_TAB' });
       if (res?.type === 'CAPTURE_TAB_RESULT' && res.dataUrl) {
         setScreenshot(res.dataUrl);
       } else {

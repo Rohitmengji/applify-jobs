@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { putBlob, deleteBlob } from '@/core/storage/blobStore';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
-import type { FromBackground } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 import type { StoredDoc } from '@/core/profile.schema';
 import { Section, TextArea, Button, type SectionProps } from '../components/ui';
 
@@ -109,10 +109,7 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
         onChange={setResumeText}
         onApply={(text) => setDraft((d) => applyParsedResume(d, parseResumeText(text)))}
         onApplyAI={async (text) => {
-          const res = (await chrome.runtime.sendMessage({
-            type: 'LLM_EXTRACT_RESUME',
-            text,
-          })) as FromBackground;
+          const res = await sendTypedToBackground({ type: 'LLM_EXTRACT_RESUME', text });
           if (res?.type === 'LLM_EXTRACT_RESULT') {
             setDraft((d) => mergeExtractedResume(d, res.data));
           }

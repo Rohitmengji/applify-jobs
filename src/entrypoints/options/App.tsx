@@ -5,6 +5,7 @@ import { getFile } from '@/core/storage/blobStore';
 import { logError } from '@/core/errors';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
 import { computeProfileCompleteness } from '@/core/engine/completeness';
+import { sendTypedToBackground } from '@/core/messages';
 import { Button, type SectionProps } from './components/ui';
 import { PersonalSection } from './sections/PersonalSection';
 import { LinksSection } from './sections/LinksSection';
@@ -226,7 +227,7 @@ export function App() {
     // AI pass (experience/education) when AI assist + key are configured.
     setInfo('Extracting experience & education with AI…');
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'LLM_EXTRACT_RESUME', text });
+      const res = await sendTypedToBackground({ type: 'LLM_EXTRACT_RESUME', text });
       if (res?.type === 'LLM_EXTRACT_RESULT' && res.data) {
         setDraft((d) => (d ? mergeExtractedResume(d, res.data) : d));
         setInfo('Imported from résumé — review the sections, then Save profile ✓');
