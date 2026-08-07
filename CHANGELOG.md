@@ -64,6 +64,9 @@ place.
 - Answer-bank auto-saves were queued on an in-memory promise chain and never awaited, so a
   write in flight when the MV3 service worker was killed was silently lost. Writes are now
   read-back-verified with retry, and awaited before the response is sent.
+- Fill statistics recorded near-zero filled/failed counts, and every cross-step review entry
+  was labelled step 1. Both read state captured on first render; they now read the values the
+  fill actually produced.
 - The version no longer has to be kept in sync by hand between `package.json` and
   `wxt.config.ts`; the build fails on drift.
 

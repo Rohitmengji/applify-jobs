@@ -547,9 +547,11 @@ Do not let these block submission.
 
 ### T-18 · Decompose `sidepanel/App.tsx`
 
-**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** 🟡 1 of 5 — `useTailoredResume`
-extracted and `zustand` removed. `useFillSession`, `useWizard`, `useFieldReview` and
-`useLlmDrafting` remain; App.tsx is 1,835 lines against a 400-line target.
+**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** 🟡 3 of 5 — `useTailoredResume` and
+`useCoverLetter` extracted, `zustand` removed, and every stale closure in the panel fixed
+(lint is now 0 errors / 0 warnings). `useFillSession` and `useWizard` remain and must move
+together: `isRunning`, `canUndo` and both frame refs are written from `detect`, the
+broadcast listener and `fillAll`. App.tsx is 1,826 lines against a 400-line target.
 
 **Files:** `src/entrypoints/sidepanel/App.tsx` (1,797 lines, ~25 `useState` hooks)
 
