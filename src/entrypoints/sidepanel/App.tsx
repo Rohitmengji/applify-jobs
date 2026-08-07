@@ -3,8 +3,8 @@ import type { DetectedField, FillSource, WizardStatus } from '@/core/types';
 import type { FromContent, ResolvedFill } from '@/core/messages';
 import { sendTypedToBackground } from '@/core/messages';
 import type { ProfileKey, SavedAnswer } from '@/core/profile.schema';
-import { getProfile, saveProfile } from '@/core/storage/profileStore';
-import { getFile, putBlob } from '@/core/storage/blobStore';
+import { getProfile } from '@/core/storage/profileStore';
+import { getFile } from '@/core/storage/blobStore';
 import { logError } from '@/core/errors';
 import { recordLearned, countLearned } from '@/core/storage/learnStore';
 import {
@@ -32,6 +32,7 @@ import {
 } from '@/core/storage/profileVariants';
 import { learnableEntries } from '@/core/engine/learn';
 import { computeProfileCompleteness } from '@/core/engine/completeness';
+import { useTailoredResume } from './hooks/useTailoredResume';
 import { findDuplicateAnswer } from '@/core/llm/answerBank';
 import { valueForKey } from '@/core/engine/values';
 import { coerceValueForField, extractNumber } from '@/core/engine/fill';
@@ -92,8 +93,6 @@ export function App() {
   const [threshold, setThreshold] = useState(0.6);
   const [answerBank, setAnswerBank] = useState<SavedAnswer[]>([]);
   const [coverLetter, setCoverLetter] = useState<string | null>(null);
-  const [tailored, setTailored] = useState<{ text: string; file: File } | null>(null);
-  const [tailorBusy, setTailorBusy] = useState(false);
   const [jobMatch, setJobMatch] = useState<JdAnalysis | null>(null);
   const [isRunning, setIsRunning] = useState(false); // a wizard run is in flight (#1)
   const [aiReady, setAiReady] = useState(false); // llmEnabled AND an API key is saved
@@ -137,11 +136,6 @@ export function App() {
     },
     [pendingSubmit?.url],
   );
-
-  // Generated output lives inside the collapsed tools drawer — open it so it isn't hidden.
-  useEffect(() => {
-    if (coverLetter || tailored || showReport) setShowTools(true);
-  }, [coverLetter, tailored, showReport]);
 
   // Post-fill summary derived from live FIELD_FILLED broadcasts + the section result.
   const okCount = Object.values(filledMap).filter((f) => f.ok).length;
@@ -623,6 +617,33 @@ export function App() {
     return active;
   }, [detect]);
 
+  const currentTabId = useCallback(() => tabIdRef.current, []);
+  const onResumeSaved = useCallback(
+    (doc: { id: string; label: string }) => setResumeOptions((prev) => [...prev, doc]),
+    [],
+  );
+  const {
+    tailored,
+    tailorBusy,
+    tailorResume,
+    downloadTailored,
+    attachTailored,
+    saveTailoredToResumes,
+    dismissTailored,
+  } = useTailoredResume({
+    fields,
+    activeTabGuard,
+    currentTabId,
+    selectedResumeId,
+    onNotice: setNotice,
+    onResumeSaved,
+  });
+
+  // Generated output lives inside the collapsed tools drawer — open it so it isn't hidden.
+  useEffect(() => {
+    if (coverLetter || tailored || showReport) setShowTools(true);
+  }, [coverLetter, tailored, showReport]);
+
   // Draft one field. Resolves to an error message when nothing could be drafted, or null on
   // success — every caller MUST surface it. Silent failure here (no key, bad model, rate
   // limit, exhausted credits) is why "Draft with AI" looked like a dead button.
@@ -1094,128 +1115,6 @@ export function App() {
   // Tailor the user's résumé to THIS job: extract their existing résumé text (if PDF), have
   // the LLM reorganize/emphasize their real facts for the JD, render a PDF, and show it for
   // review. Never auto-attaches — the user explicitly downloads or attaches after reviewing.
-  const tailorResume = useCallback(async () => {
-    setTailorBusy(true);
-    setTailored(null);
-    setNotice(null);
-    try {
-      const tabId = await activeTabGuard();
-      if (tabId == null) return;
-      const profile = await getProfile();
-      // Use the selected resume or default for tailoring
-      const pickId = selectedResumeId ?? profile.documents.defaultResumeId;
-      const resumeDoc = profile.documents.resumes?.find((r) => r.id === pickId);
-      const tailorBlobId = resumeDoc?.blobId ?? profile.documents.resumeBlobId;
-      if (!tailorBlobId) {
-        setNotice('Upload your résumé in Settings → Documents first, then tailor it.');
-        return;
-      }
-
-      // Base wording from the user's existing PDF résumé (best-effort; DOCX falls back to the
-      // structured profile, which the tailoring always includes anyway).
-      let baseText = '';
-      try {
-        const file = await getFile(tailorBlobId);
-        if (file) {
-          const { isPdf, extractPdfText } = await import('@/core/parser/pdf');
-          if (isPdf(file)) baseText = await extractPdfText(file);
-        }
-      } catch {
-        /* extraction is best-effort */
-      }
-
-      const info = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' }).catch(() => null);
-      const jobInfo = {
-        company: info?.type === 'PAGE_INFO' ? info.company : '',
-        role: info?.type === 'PAGE_INFO' ? info.role : '',
-        description: info?.type === 'PAGE_INFO' ? info.description : undefined,
-      };
-
-      const res = await sendTypedToBackground({
-        type: 'LLM_TAILOR_RESUME',
-        jobInfo,
-        baseText,
-      });
-      if (res.type !== 'LLM_TAILOR_RESULT' || !res.data) {
-        setNotice(
-          res.type === 'LLM_TAILOR_RESULT' && res.error
-            ? `Résumé tailoring: ${res.error}`
-            : 'Could not tailor résumé. Check AI settings.',
-        );
-        return;
-      }
-
-      const { normalizeTailored, tailoredToPlainText } = await import('@/core/resume/tailored');
-      const t = normalizeTailored(res.data);
-      if (!t) {
-        setNotice('The AI response could not be turned into a résumé — try again.');
-        return;
-      }
-      const { renderResumePdf } = await import('@/core/resume/renderResumePdf');
-      const base = (profile.personal.firstName || 'resume').toLowerCase();
-      const co = (jobInfo.company || 'tailored').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-      const file = renderResumePdf(t, `${base}-${co}.pdf`);
-      if (tabIdRef.current !== tabId) return; // user switched tabs while we worked
-      setTailored({ text: tailoredToPlainText(t), file });
-    } finally {
-      setTailorBusy(false);
-    }
-  }, [activeTabGuard, selectedResumeId]);
-
-  const downloadTailored = useCallback(() => {
-    if (!tailored) return;
-    const url = URL.createObjectURL(tailored.file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = tailored.file.name;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [tailored]);
-
-  const attachTailored = useCallback(async () => {
-    if (!tailored) return;
-    const tabId = await activeTabGuard();
-    if (tabId == null) return;
-    const resumeField =
-      fields.find((f) => f.mappedKey === 'documents.resume') ??
-      fields.find((f) => f.kind === 'file');
-    if (!resumeField) {
-      setNotice('No résumé upload field found on this page.');
-      return;
-    }
-    const b64 = await fileToB64(tailored.file);
-    await sendToFrame(tabId, resumeField.frameId ?? 0, {
-      type: 'FILL_FILE',
-      uid: resumeField.uid,
-      filename: tailored.file.name,
-      mime: 'application/pdf',
-      b64,
-    });
-  }, [tailored, fields, activeTabGuard]);
-
-  // Save a tailored résumé into the user's stored résumé set (multi-doc Phase 1).
-  const saveTailoredToResumes = useCallback(async () => {
-    if (!tailored) return;
-    const blobId = await putBlob(tailored.file);
-    const id = crypto.randomUUID();
-    const profile = await getProfile();
-    const doc = {
-      id,
-      blobId,
-      filename: tailored.file.name,
-      label: tailored.file.name.replace(/\.pdf$/i, ''),
-      createdAt: Date.now(),
-    };
-    const resumes = [...profile.documents.resumes, doc];
-    await saveProfile({
-      ...profile,
-      documents: { ...profile.documents, resumes },
-    });
-    // Update side-panel picker
-    setResumeOptions((prev) => [...prev, { id, label: doc.label || doc.filename }]);
-    setNotice('Saved to your résumés ✓');
-  }, [tailored]);
-
   // Save an AI-drafted answer to the answer bank so it's reused next time
   const saveToAnswerBank = useCallback(async (question: string, answer: string) => {
     if (!question || !answer) return;
@@ -1695,7 +1594,7 @@ export function App() {
                       Tailored Résumé
                     </span>
                     <button
-                      onClick={() => setTailored(null)}
+                      onClick={dismissTailored}
                       className="text-slate-500 hover:text-slate-300"
                       title="Dismiss"
                     >
