@@ -187,6 +187,16 @@ export function App() {
   const lastFillFramesRef = useRef<Set<number> | null>(null);
   const [canUndo, setCanUndo] = useState(false);
 
+  // fillAll's post-fill block reads these, but re-creating the callback whenever they
+  // change would rebuild it on every FIELD_FILLED broadcast mid-fill. Refs keep the
+  // callback stable while still reading what the fill actually produced.
+  const filledMapRef = useRef(filledMap);
+  filledMapRef.current = filledMap;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const thresholdRef = useRef(threshold);
+  thresholdRef.current = threshold;
+
   // The hooks below are declared before `detect`, but the tab guard is defined after it
   // because the guard calls detect. A ref breaks the cycle without making the guard
   // identity unstable, which would re-run every callback that depends on it.
@@ -780,7 +790,7 @@ export function App() {
   const fillAll = useCallback(async () => {
     setBusy(true);
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       const profile = await getProfile();
 
@@ -887,13 +897,14 @@ export function App() {
           // Carry this step's uncertain fields forward. By the time the wizard reaches the
           // review screen these rows are off-screen, and an unreviewed wrong value is the
           // one failure the human-in-the-loop promise is supposed to prevent.
-          const step = status && 'step' in status ? status.step : 0;
+          const st = statusRef.current;
+          const step = st && 'step' in st ? st.step : 0;
           await addReviewItems(
             info.url,
             fields
               .filter((f) => f.value && !isSensitiveField(f))
               .filter((f) => {
-                const tier = fillTier(f, threshold);
+                const tier = fillTier(f, thresholdRef.current);
                 // Anything the user typed or confirmed is theirs already.
                 if (f.source === 'manual') return false;
                 return tier === 'input' || tier === 'check' || f.source === 'llm';
@@ -909,8 +920,9 @@ export function App() {
           // Record field success rates for this fill session
           const totalFields = fields.filter((f) => f.kind !== 'file').length;
           const mapped = fields.filter((f) => f.mappedKey != null).length;
-          const filled = Object.values(filledMap).filter((f) => f.ok).length;
-          const failed = Object.values(filledMap).filter((f) => !f.ok).length;
+          const liveFilled = filledMapRef.current;
+          const filled = Object.values(liveFilled).filter((f) => f.ok).length;
+          const failed = Object.values(liveFilled).filter((f) => !f.ok).length;
           await recordFillStats({
             ats: adapterId ?? 'generic',
             url: info.url,
@@ -971,12 +983,12 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, [fields, adapterId, selectedResumeId]);
+  }, [fields, adapterId, selectedResumeId, activeTabGuardStable]);
 
   const runStep = useCallback(async () => {
     setBusy(true);
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'WIZARD_NEXT' });
       lastFillFramesRef.current = new Set([adapterFrameRef.current]);
@@ -986,13 +998,13 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [activeTabGuardStable]);
 
   const runToReview = useCallback(async () => {
     setBusy(true);
     setIsRunning(true); // gates Re-detect until a STATUS broadcast reports the run ended (#1)
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'WIZARD_RUN' });
       // WIZARD_RUN drives multiple steps; the content script's undo snapshot naturally
@@ -1004,26 +1016,26 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [activeTabGuardStable]);
 
   // Halt a multi-step run. Deliberately fire-and-forget and never gated on `busy`: the
   // whole point is that it works while the run holds the content script's in-flight lock.
   const stopRun = useCallback(async () => {
     setIsRunning(false);
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'WIZARD_STOP' });
     } catch {
       /* the run stops on its own poll; nothing to recover */
     }
-  }, []);
+  }, [activeTabGuardStable]);
 
   // Generic "Fill & Next" — fills current step and clicks Next/Continue (works without adapter).
   const fillAndNext = useCallback(async () => {
     setBusy(true);
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       await sendToFrame(tabId, adapterFrameRef.current, { type: 'FILL_AND_NEXT' });
       lastFillFramesRef.current = new Set([adapterFrameRef.current]);
@@ -1033,7 +1045,7 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [activeTabGuardStable]);
 
   // "Undo last fill" (churn-reduction #1) — restores every field touched by the most
   // recent Fill/Fill&Next/wizard step to its pre-fill value. Single-level: once used (or
@@ -1077,7 +1089,7 @@ export function App() {
   const analyzeMatch = useCallback(async () => {
     setBusy(true);
     try {
-      const tabId = await activeTabGuard();
+      const tabId = await activeTabGuardStable();
       if (tabId == null) return;
       const info = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' }).catch(() => null);
       const description = info?.type === 'PAGE_INFO' ? info.description : '';
@@ -1089,7 +1101,7 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [activeTabGuardStable]);
 
   // Tailor the user's résumé to THIS job: extract their existing résumé text (if PDF), have
   // the LLM reorganize/emphasize their real facts for the JD, render a PDF, and show it for
