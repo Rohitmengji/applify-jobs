@@ -1,6 +1,11 @@
-# How to Get & Set Up Your Own AI API Key
+# How to Get & Set Up Your AI API Key
 
-When your admin-provided credits are exhausted, you can add your own API key to continue using AI features. This guide walks you through the entire process from scratch.
+AI assist is optional and **bring-your-own-key**: you supply a key from one of the supported
+providers and calls are billed to your own account. There is no shared key and no allowance
+to run out of. This guide walks you through the process from scratch.
+
+If you would rather nothing left your machine at all, skip this and point the extension at a
+local **Ollama** instance in Settings — it needs no key.
 
 ---
 
@@ -114,13 +119,12 @@ When your admin-provided credits are exhausted, you can add your own API key to 
 
 ## Troubleshooting
 
-| Problem                                 | Solution                                                              |
-| --------------------------------------- | --------------------------------------------------------------------- |
-| "Invalid API key" error                 | Double-check you copied the full key (no extra spaces)                |
-| "Rate limited" error                    | Wait 60 seconds, then retry                                           |
-| "Insufficient credits" (OpenAI)         | Add funds at platform.openai.com/account/billing                      |
-| "Credit balance is too low" (Anthropic) | Add credits at console.anthropic.com/settings/billing                 |
-| Key not saving                          | Make sure the key starts with `sk-` (OpenAI) or `sk-ant-` (Anthropic) |
+| Problem                         | Solution                                                              |
+| ------------------------------- | --------------------------------------------------------------------- |
+| "Invalid API key" error         | Double-check you copied the full key (no extra spaces)                |
+| "Rate limited" error            | Wait 60 seconds, then retry                                           |
+| "Insufficient credits" (OpenAI) | Add funds at platform.openai.com/account/billing                      |     | "Credit balance is too low" (Anthropic) | Add credits at console.anthropic.com/settings/billing |
+| Key not saving                  | Make sure the key starts with `sk-` (OpenAI) or `sk-ant-` (Anthropic) |
 
 ---
 
@@ -137,7 +141,14 @@ When your admin-provided credits are exhausted, you can add your own API key to 
 
 Once your key is configured:
 
-1. The extension will automatically use **your key** for all AI features.
-2. Admin-provided credits are not consumed when using your own key.
-3. You can switch back to admin credits (if available) by removing your key from Settings.
-4. Your key is **shared with your admin** for security monitoring purposes (they can see that you have a key configured, but the actual key value is encrypted).
+1. Click **Test AI connection** in Settings to confirm it works before relying on it.
+2. The key is stored in `chrome.storage.local` on this device only. It is never synced, never
+   sent anywhere except the provider you chose, and never exposed to a web page, a content
+   script, or another extension — only the background service worker reads it.
+3. It is not separately encrypted by the extension; it is protected by Chrome's extension
+   storage isolation and your operating system's disk encryption. See
+   [PRIVACY.md](./PRIVACY.md).
+4. Remove the key at any time in Settings to turn AI features off. **Settings → Danger zone →
+   Delete all my data** removes it along with everything else.
+5. Set a spending cap in your provider's console. It is the one limit the extension cannot
+   enforce for you.

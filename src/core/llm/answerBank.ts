@@ -1,4 +1,5 @@
 import type { SavedAnswer } from '../profile.schema';
+import { getProfile, saveProfile } from '../storage/profileStore';
 
 // IMPLEMENTATION.md §20 — before any LLM draft, check whether a saved answer matches.
 // Resolution order for free-text: answer bank → LLM draft → leave blank + flag.
@@ -58,4 +59,45 @@ export function findDuplicateAnswer(
     if (jaccard(q, tokenize(a.questionPattern)) >= threshold) return a;
   }
   return null;
+}
+
+/**
+ * Append an answer to the bank, surviving concurrent writes.
+ *
+ * Read-modify-write on the whole profile means two drafts finishing together can each
+ * append to the same snapshot, and the second save silently discards the first. Rather
+ * than serialising through an in-memory promise chain — which dies with the MV3 service
+ * worker, taking any in-flight write with it — each attempt re-reads, writes, then reads
+ * back to confirm the entry survived, and retries if it did not.
+ *
+ * Returns true if the answer is in the bank when this resolves, whether written here or
+ * already present.
+ */
+export async function rememberAnswer(
+  question: string,
+  answer: string,
+  attempts = 3,
+): Promise<boolean> {
+  const q = question.trim();
+  if (q.length < 10 || answer.trim().length < 10) return false;
+
+  for (let i = 0; i < attempts; i++) {
+    const profile = await getProfile();
+    const exact = profile.answerBank.some(
+      (a) => a.questionPattern.toLowerCase() === q.toLowerCase(),
+    );
+    if (exact || findDuplicateAnswer(q, profile.answerBank, 0.85)) return true;
+
+    const entry: SavedAnswer = {
+      id: crypto.randomUUID(),
+      questionPattern: q,
+      answer,
+      tags: ['auto-saved'],
+    };
+    await saveProfile({ ...profile, answerBank: [...profile.answerBank, entry] });
+
+    const after = await getProfile();
+    if (after.answerBank.some((a) => a.id === entry.id)) return true;
+  }
+  return false;
 }

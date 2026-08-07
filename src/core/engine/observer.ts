@@ -1,5 +1,6 @@
 import { classifyKind, extractSignals } from './signals';
 import { fieldFingerprint, shouldLearn } from './learn';
+import { logError } from '../errors';
 import type { DetectedField } from '../types';
 
 // Passive interaction observer — watches the user fill fields manually (typing, selecting,
@@ -12,7 +13,13 @@ import type { DetectedField } from '../types';
 
 const DEBOUNCE_MS = 1500; // wait for user to stop typing before recording
 const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
-const recorded = new WeakSet<HTMLElement>(); // don't double-record within one page load
+// Last value we actually persisted for an element — NOT a "seen it once" flag. Correcting a
+// field is the single most valuable thing a user can teach us, and it is by definition the
+// second write to that element; a WeakSet would drop every one of them.
+const recorded = new WeakMap<HTMLElement, string>();
+// What the element held when the user focused it. A blur with no change is not an answer —
+// without this, tabbing through a field we filled re-learns our own guess as the user's.
+const focusValue = new WeakMap<HTMLElement, string>();
 
 // Flag: set to true while OUR code is programmatically filling fields.
 // When true, the observer ignores events to avoid recording our own fills.
@@ -81,9 +88,14 @@ function shouldRecord(el: HTMLElement): boolean {
 }
 
 function recordField(el: HTMLElement) {
-  if (recorded.has(el)) return;
   const value = getValue(el);
   if (!value) return;
+  if (recorded.get(el) === value) return; // unchanged since our last write — nothing new
+  // Only persist what the user actually changed during this interaction. Everything else on
+  // the page at this moment is our own fill, and re-learning it would stamp our guess with
+  // user provenance, which outranks the profile and can never be pruned.
+  const at = focusValue.get(el);
+  if (at !== undefined && at === value) return;
 
   const field = elementToDetectedField(el);
   if (!field) return;
@@ -97,7 +109,7 @@ function recordField(el: HTMLElement) {
   const label = fingerprint.split('|')[1] ?? '';
   if (label.length <= 1) return;
 
-  recorded.add(el);
+  recorded.set(el, value);
   const adapterId = getAdapterId();
   // Send to background for storage (avoids pulling Dexie into content script).
   // Guard: if extension context is invalidated (reloaded), silently no-op.
@@ -108,7 +120,10 @@ function recordField(el: HTMLElement) {
       entries: [{ fingerprint, key: null, value }],
       adapterId,
     })
-    .catch(() => {});
+    .catch((e) => {
+      // A dropped answer is invisible to the user until it fails to autofill weeks later.
+      void logError({ component: 'content', message: `learn dispatch failed: ${String(e)}` });
+    });
 }
 
 function handleChange(e: Event) {
@@ -139,6 +154,12 @@ function handleChange(e: Event) {
   );
 }
 
+function handleFocus(e: Event) {
+  const el = e.target as HTMLElement;
+  if (!el) return;
+  focusValue.set(el, getValue(el) ?? '');
+}
+
 function handleBlur(e: Event) {
   if (filling) return; // skip our programmatic blur events
   const el = e.target as HTMLElement;
@@ -150,6 +171,7 @@ function handleBlur(e: Event) {
     timers.delete(el);
   }
   recordField(el);
+  focusValue.delete(el); // next focus re-baselines, so a later correction is still learnable
 }
 
 let observing = false;
@@ -167,6 +189,7 @@ export function startObserver(): void {
   observing = true;
 
   // Use capture phase to catch events before frameworks stop propagation
+  document.addEventListener('focus', handleFocus, { capture: true, passive: true });
   document.addEventListener('change', handleChange, { capture: true, passive: true });
   document.addEventListener('input', handleChange, { capture: true, passive: true });
   document.addEventListener('blur', handleBlur, { capture: true, passive: true });

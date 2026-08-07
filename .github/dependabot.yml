@@ -1,0 +1,48 @@
+version: 2
+updates:
+  # pdfjs-dist and jspdf parse and render untrusted user files, so they are the two
+  # dependencies where a delayed patch is an actual exposure rather than housekeeping.
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 5
+    allow:
+      - dependency-name: pdfjs-dist
+      - dependency-name: jspdf
+    labels:
+      - dependencies
+      - security-relevant
+    commit-message:
+      prefix: 'build(deps)'
+
+  # Everything else moves monthly and grouped, so review effort goes to the PRs above
+  # rather than to twelve separate patch bumps.
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: pdfjs-dist
+      - dependency-name: jspdf
+    groups:
+      production:
+        dependency-type: production
+      development:
+        dependency-type: development
+    labels:
+      - dependencies
+    commit-message:
+      prefix: 'build(deps)'
+
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: monthly
+    labels:
+      - ci
+    commit-message:
+      prefix: 'ci(deps)'

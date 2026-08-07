@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { DetectedField } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
 import { FieldRow } from './FieldRow';
-import { needsReview } from '../lib/ui';
+import { needsReview, questionText } from '../lib/ui';
 import { findTopAnswers } from '@/core/llm/answerBank';
 
 interface Props {
@@ -12,7 +12,7 @@ interface Props {
   answerBank: SavedAnswer[];
   onChange: (uid: string, value: string) => void;
   onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
-  onDraft: (field: DetectedField) => void;
+  onDraft: (field: DetectedField) => void | Promise<string | null | void>;
   onSaveAnswer?: (question: string, answer: string) => void;
 }
 
@@ -41,14 +41,18 @@ export function ReviewTable({
     );
   }
 
+  // A field that failed to fill (or silently reverted) needs the user just as much as a
+  // low-confidence one, even though its mapping was fine — so it sorts, counts and filters
+  // with them. Otherwise "3 need attention" points at rows the ⚠ filter hides.
+  const needsAttention = (f: DetectedField) =>
+    needsReview(f, threshold) || filledMap[f.uid]?.ok === false;
+
   // Needs-review rows float to the top (using the user's configured threshold, #19).
-  const sorted = [...fields].sort(
-    (a, b) => Number(needsReview(b, threshold)) - Number(needsReview(a, threshold)),
-  );
-  const reviewCount = fields.filter((f) => needsReview(f, threshold)).length;
+  const sorted = [...fields].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
+  const reviewCount = fields.filter(needsAttention).length;
 
   const displayed = sorted.filter((f) => {
-    if (onlyReview && !needsReview(f, threshold)) return false;
+    if (onlyReview && !needsAttention(f)) return false;
     if (filter) {
       const label = (
         f.signals.label ||
@@ -62,9 +66,9 @@ export function ReviewTable({
   });
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Filter bar */}
-      <div className="mx-3 mt-2 flex items-center gap-2" role="search">
+      <div className="mx-3 mt-2 flex shrink-0 items-center gap-2" role="search">
         <label htmlFor="oca-field-filter" className="sr-only">
           Filter fields by label
         </label>
@@ -74,7 +78,7 @@ export function ReviewTable({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter fields…"
-          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
         />
         {reviewCount > 0 && (
           <button
@@ -94,7 +98,7 @@ export function ReviewTable({
       </div>
       {reviewCount > 0 && !onlyReview && (
         <div
-          className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg bg-amber-950/50 border border-amber-600/40 px-3 py-1.5 text-[11px] text-amber-300"
+          className="mx-3 mt-1.5 shrink-0 rounded-md bg-amber-950/50 border border-amber-600/40 px-2 py-1 text-[10px] text-amber-300"
           role="status"
         >
           <span className="font-bold">{reviewCount}</span> field{reviewCount > 1 ? 's' : ''} need
@@ -102,12 +106,12 @@ export function ReviewTable({
         </div>
       )}
       <ul
-        className="flex-1 overflow-y-auto mt-1"
+        className="min-h-0 flex-1 overflow-y-auto mt-1"
         role="list"
         aria-label={`${displayed.length} detected field${displayed.length === 1 ? '' : 's'}`}
       >
         {displayed.map((f) => {
-          const label = f.signals.label || f.signals.ariaLabel || f.signals.placeholder || '';
+          const label = questionText(f);
           const isFreeText =
             f.mappedKey === 'freeText' ||
             (f.mappedKey === null && (f.kind === 'textarea' || f.kind === 'text'));

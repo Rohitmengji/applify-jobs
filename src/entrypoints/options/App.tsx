@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import { ProfileSchema, type Profile } from '@/core/profile.schema';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
+import { logError } from '@/core/errors';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
 import { computeProfileCompleteness } from '@/core/engine/completeness';
+import { sendTypedToBackground } from '@/core/messages';
 import { Button, type SectionProps } from './components/ui';
 import { PersonalSection } from './sections/PersonalSection';
 import { LinksSection } from './sections/LinksSection';
@@ -61,6 +63,14 @@ export function App() {
   const [active, setActive] = useState('personal');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  // Separate from `saved`, which tracks "no unsaved changes" and gates the unload guard.
+  // This one is the transient confirmation and has to clear itself without re-arming that guard.
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const t = setTimeout(() => setSavedAt(null), 3000);
+    return () => clearTimeout(t);
+  }, [savedAt]);
   const [info, setInfo] = useState('');
   const [variants, setVariants] = useState<ProfileVariant[]>([]);
   const [activeVariant, setActiveVariant] = useState<string | null>(null);
@@ -106,7 +116,11 @@ export function App() {
     if (!draft || saved) return;
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = setTimeout(() => {
-      chrome.storage.session.set({ profileDraft: draft }).catch(() => {});
+      // Silently losing this means crash recovery has stopped working while still being
+      // advertised, so record it rather than shrug.
+      chrome.storage.session.set({ profileDraft: draft }).catch((e) => {
+        void logError({ component: 'options', message: `draft autosave failed: ${String(e)}` });
+      });
     }, 2000);
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
@@ -129,6 +143,7 @@ export function App() {
     setErrors([]);
     await saveProfile(res.data);
     setSaved(true);
+    setSavedAt(Date.now());
   }, [draft]);
 
   const exportJson = useCallback(() => {
@@ -161,6 +176,7 @@ export function App() {
       setDraft(res.data);
       await saveProfile(res.data);
       setSaved(true);
+      setSavedAt(Date.now());
     } catch (e) {
       setErrors([`Import failed: ${String(e)}`]);
     }
@@ -186,15 +202,23 @@ export function App() {
       return;
     }
     let text = '';
+    let readError = '';
     const looksPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (looksPdf) {
-      const { extractPdfText } = await import('@/core/parser/pdf');
-      text = await extractPdfText(file).catch(() => '');
-    } else {
-      text = await file.text().catch(() => '');
+    try {
+      text = looksPdf
+        ? await (await import('@/core/parser/pdf')).extractPdfText(file)
+        : await file.text();
+    } catch (e) {
+      readError = e instanceof Error ? e.message : String(e);
     }
     if (!text.trim()) {
-      setErrors(['No text could be extracted (the résumé may be a scanned image).']);
+      // Distinguish "we could not open it" from "we opened it and it had no text" — the
+      // scanned-image guess is wrong and unactionable for an encrypted or corrupt file.
+      setErrors([
+        readError
+          ? `Couldn't read ${file.name}: ${readError}. Try re-uploading it, or paste the text into your profile directly.`
+          : `No text could be extracted from ${file.name} — it may be a scanned image rather than a text PDF.`,
+      ]);
       setInfo('');
       return;
     }
@@ -203,7 +227,7 @@ export function App() {
     // AI pass (experience/education) when AI assist + key are configured.
     setInfo('Extracting experience & education with AI…');
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'LLM_EXTRACT_RESUME', text });
+      const res = await sendTypedToBackground({ type: 'LLM_EXTRACT_RESUME', text });
       if (res?.type === 'LLM_EXTRACT_RESULT' && res.data) {
         setDraft((d) => (d ? mergeExtractedResume(d, res.data) : d));
         setInfo('Imported from résumé — review the sections, then Save profile ✓');
@@ -412,7 +436,11 @@ export function App() {
           )}
 
           {errors.length > 0 && (
-            <ul className="rounded-md border border-red-700/50 bg-red-900/30 p-3 text-xs text-red-300">
+            <ul
+              role="alert"
+              aria-live="assertive"
+              className="rounded-md border border-red-700/50 bg-red-900/30 p-3 text-xs text-red-300"
+            >
               {errors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
@@ -436,8 +464,22 @@ export function App() {
             <Button variant="ghost" onClick={importFromResume}>
               Import from résumé
             </Button>
-            {saved && <span className="text-sm text-green-600">Saved ✓</span>}
-            {info && <span className="text-sm text-indigo-600">{info}</span>}
+            {/* Always mounted: a live region inserted at the same time as its text is
+              unreliably announced. */}
+            <span role="status" aria-live="polite" className="text-sm">
+              {savedAt !== null && (
+                <span className="text-green-400">
+                  Saved ✓{' '}
+                  <span className="text-slate-400">
+                    {new Date(savedAt).toLocaleTimeString(undefined, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </span>
+              )}
+              {info && <span className="text-indigo-400">{info}</span>}
+            </span>
           </div>
         </main>
       </div>

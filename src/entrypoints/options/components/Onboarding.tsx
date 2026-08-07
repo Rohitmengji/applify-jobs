@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface Props {
   onComplete: () => void;
@@ -57,9 +57,47 @@ export function Onboarding({ onComplete, onNavigate }: Props) {
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusTo = useRef<Element | null>(null);
+
+  useEffect(() => {
+    returnFocusTo.current = document.activeElement;
+    dialogRef.current?.querySelector<HTMLElement>('button, [href], input')?.focus();
+    // Restore focus on unmount, or the user lands back at the top of the document with no
+    // idea where they were.
+    return () => (returnFocusTo.current as HTMLElement | null)?.focus?.();
+  }, []);
+
+  // Focus trap. Without it, Tab walks out of the modal and into a page the overlay is
+  // covering — controls a sighted user can see are unreachable, and a keyboard user is
+  // left interacting with something invisible.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab') return;
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (!focusable?.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="mx-4 w-full max-w-md rounded-2xl bg-slate-800 p-8 shadow-2xl border border-slate-700">
+      <div
+        ref={dialogRef}
+        onKeyDown={onKeyDown}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="oca-onboarding-title"
+        className="mx-4 w-full max-w-md rounded-2xl bg-slate-800 p-8 shadow-2xl border border-slate-700"
+      >
         {/* Progress dots */}
         <div className="mb-6 flex justify-center gap-1.5">
           {STEPS.map((_, i) => (
@@ -80,7 +118,9 @@ export function Onboarding({ onComplete, onNavigate }: Props) {
         <div className="mb-4 text-center text-5xl">{current.icon}</div>
 
         {/* Content */}
-        <h2 className="mb-2 text-center text-xl font-bold text-slate-100">{current.title}</h2>
+        <h2 id="oca-onboarding-title" className="mb-2 text-center text-xl font-bold text-slate-100">
+          {current.title}
+        </h2>
         <p className="mb-6 text-center text-sm text-slate-400">{current.description}</p>
         {current.action && (
           <p className="mb-4 text-center text-xs text-indigo-600">{current.action}</p>

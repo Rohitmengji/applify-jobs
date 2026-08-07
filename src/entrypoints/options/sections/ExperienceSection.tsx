@@ -51,7 +51,7 @@ export function ExperienceSection({ draft, setDraft }: SectionProps) {
             <Field label="Start (YYYY-MM)">
               <TextInput
                 placeholder="2022-01"
-                value={r.startDate}
+                value={r.startDate ?? ''}
                 onChange={(v) => update(r.id, { startDate: v })}
               />
             </Field>

@@ -1,4 +1,4 @@
-import type { ToContent, FromContent, ToBackground, FromBackground } from '@/core/messages';
+import type { ToContent, FromContent } from '@/core/messages';
 
 // Resolve the active tab and talk to its content script. Pass the panel's OWN windowId so a
 // per-window side panel never binds to another window's active tab (`currentWindow` follows
@@ -43,10 +43,6 @@ export async function frameIds(tabId: number): Promise<number[]> {
   } catch {
     return [0];
   }
-}
-
-export async function sendToBackground<R = FromBackground>(msg: ToBackground): Promise<R> {
-  return chrome.runtime.sendMessage(msg) as Promise<R>;
 }
 
 // Generic / self-hosted career sites aren't in the content-script `matches` list

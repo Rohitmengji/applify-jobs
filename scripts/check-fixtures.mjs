@@ -44,8 +44,10 @@ const errors = [];
 const warnings = [];
 
 // 1) Every fixture must correspond to a real adapter (allow the special "workday-sections"
-//    fixture which is a variant of the workday adapter).
+//    fixture which is a variant of the workday adapter). `generic-*` fixtures are exempt:
+//    they exist precisely to exercise the no-adapter path.
 for (const fixture of fixtureFiles) {
+  if (fixture.startsWith('generic-')) continue;
   const adapterName = fixture.replace(/-.*$/, ''); // "workday-sections" -> "workday"
   if (!adapterFiles.includes(adapterName)) {
     errors.push(
@@ -58,6 +60,20 @@ for (const fixture of fixtureFiles) {
 for (const fixture of fixtureFiles) {
   if (!testSrc.includes(`${fixture}.html`)) {
     errors.push(`fixture "${fixture}.html" is not referenced in any test — dead fixture`);
+  }
+}
+
+// 3) Every adapter must have a fixture. An adapter with none is an untested claim to
+//    handle a site specially, and a wrong value filled confidently is worse than a blank
+//    one — the user cannot see it and the application is irreversible. If a new adapter
+//    cannot justify a fixture, the generic path should be handling that site (T-11).
+for (const adapter of adapterFiles) {
+  const hasFixture = fixtureFiles.some((f) => f === adapter || f.startsWith(`${adapter}-`));
+  if (!hasFixture) {
+    errors.push(
+      `adapter "${adapter}.ts" has no fixture (src/tests/fixtures/${adapter}.html) — ` +
+        `fixture it or cut it and let the generic matcher handle the site`,
+    );
   }
 }
 

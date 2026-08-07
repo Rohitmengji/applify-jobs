@@ -194,6 +194,21 @@ export function ApplicationsSection() {
                           {app.notes}
                         </div>
                       )}
+                      {app.answers && app.answers.length > 0 && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[9px] text-indigo-400 hover:text-indigo-300">
+                            What you submitted ({app.answers.length})
+                          </summary>
+                          <dl className="mt-1 space-y-0.5">
+                            {app.answers.map((a) => (
+                              <div key={a.label} className="text-[9px] leading-tight">
+                                <dt className="text-slate-500">{a.label}</dt>
+                                <dd className="text-slate-300 break-words">{a.value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      )}
                       <div className="flex items-center gap-1 mt-1.5">
                         <select
                           value={app.status}
@@ -301,7 +316,7 @@ export function ApplicationsSection() {
               onChange={(e) => setNotesDraft(e.target.value)}
               rows={4}
               placeholder="Interview date, recruiter name, feedback..."
-              className="w-full rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
             />
             <div className="flex justify-end gap-2 mt-3">
               <button

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { sendToBackground } from '../lib/messaging';
-import type { FromBackground } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 
 /**
  * "Ask AI" section: paste any question from a job application,
@@ -21,7 +20,7 @@ export function AskAI() {
     setSource('none');
     setCopied(false);
     try {
-      const res = await sendToBackground<FromBackground>({
+      const res = await sendTypedToBackground({
         type: 'LLM_DRAFT_ANSWER',
         uid: 'ask-ai-manual',
         question: question.trim(),
@@ -41,7 +40,11 @@ export function AskAI() {
           setSource(res.source);
         }
       } else {
-        setAnswer('Could not generate an answer. Check AI settings.');
+        setAnswer(
+          res.type === 'LLM_DRAFT_RESULT' && res.error
+            ? res.error
+            : 'Could not generate an answer. Check AI settings.',
+        );
         setSource('none');
       }
     } catch {
@@ -78,13 +81,13 @@ export function AskAI() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Paste a question from the application form here..."
-            className="w-full rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:border-indigo-400 focus:outline-none"
+            className="w-full resize-none rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
             rows={2}
           />
           <button
             onClick={ask}
             disabled={loading || !question.trim()}
-            className="mt-1.5 w-full rounded-lg bg-linear-to-r from-indigo-500 to-purple-500 px-3 py-1.5 text-[11px] font-medium text-white shadow-sm transition hover:shadow-md disabled:opacity-50"
+            className="mt-1.5 w-full rounded-lg bg-linear-to-r from-indigo-500 to-purple-500 px-3 py-1.5 text-[11px] font-medium text-white shadow-sm transition hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
               <span className="flex items-center justify-center gap-1.5">

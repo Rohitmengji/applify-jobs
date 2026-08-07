@@ -15,7 +15,8 @@ You're on an application page (Workday, Greenhouse, Lever, Workable, Ashby, Smar
 - **Never auto-submits.** It stops at review. The human submits. (Sidesteps CAPTCHAs, avoids ToS violations, keeps a human eye on every application.)
 - **The profile is the single source of truth.** One master record fills every ATS.
 - **Deterministic before probabilistic.** Hand-tuned adapters first, generic heuristics second, LLM only for what's left.
-- **Data is local by default.** No backend required. An optional backend only proxies LLM calls.
+- **Data is local by default.** No backend. The only network call is to the AI provider whose
+  key you supply, and only when AI assist is enabled.
 
 ## Architecture
 
@@ -31,7 +32,9 @@ The field engine is three layers, deterministic-first: **site adapter → heuris
 
 ## Tech stack
 
-TypeScript (strict) · [WXT](https://wxt.dev) (MV3 framework) · React 18 + Tailwind 3 · Zod (schema) · Dexie (IndexedDB) · Zustand · Vitest + Testing Library.
+TypeScript (strict) · [WXT](https://wxt.dev) 0.20 (MV3 framework) · React 19 + Tailwind 4 · Zod 3
+(schema) · Dexie 4 (IndexedDB) · Vitest 3 + Testing Library · Playwright (E2E). pnpm via
+corepack, Node ≥ 22.13.
 
 ## Getting started
 
@@ -45,31 +48,41 @@ Load unpacked: `chrome://extensions` → enable _Developer mode_ → _Load unpac
 
 ### Scripts
 
-| Command        | What                                        |
-| -------------- | ------------------------------------------- |
-| `pnpm dev`     | Dev build + HMR                             |
-| `pnpm build`   | Production build → `.output/chrome-mv3/`    |
-| `pnpm zip`     | Zip for the Chrome Web Store                |
-| `pnpm compile` | `wxt prepare` + `tsc --noEmit` (type check) |
-| `pnpm test`    | Run the Vitest suite                        |
-| `pnpm lint`    | ESLint                                      |
-| `pnpm format`  | Prettier write                              |
+| Command        | What                                                 |
+| -------------- | ---------------------------------------------------- |
+| `pnpm dev`     | Dev build + HMR                                      |
+| `pnpm build`   | Production build → `.output/chrome-mv3/`             |
+| `pnpm zip`     | Zip for the Chrome Web Store                         |
+| `pnpm compile` | `wxt prepare` + `tsc --noEmit` + fixture-drift check |
+| `pnpm test`    | Run the Vitest suite                                 |
+| `pnpm lint`    | ESLint                                               |
+| `pnpm format`  | Prettier write                                       |
 
 ## Privacy
 
-Your profile and résumé never leave the browser except: (a) résumé bytes go to the active job page when you click Fill; (b) field labels + profile context go to the LLM/proxy **only when LLM assist is enabled**. No analytics, no third-party servers beyond the optional LLM proxy you configure. The LLM key lives in `chrome.storage.local` only — never synced, never committed. See `IMPLEMENTATION.md` §21.
+Your profile and résumé never leave the browser except: (a) résumé bytes go to the active job
+page when you click Fill; (b) field labels + profile context go to your AI provider **only when
+AI assist is enabled and you have supplied a key**. Protected/EEO questions are never sent at
+all. No analytics, no telemetry, no servers of ours. The key lives in `chrome.storage.local`
+only — never synced, never committed. **Settings → Danger zone → Delete all my data** removes
+everything in one action. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
-## AI Credits & Admin
+## AI assist (bring your own key)
 
-The extension includes a built-in **credit system** and an **admin panel** for managing shared AI usage:
+AI is optional and off until you configure it. The extension is **bring-your-own-key**: you
+add an OpenAI, Anthropic, Google or local Ollama key in Settings, and calls are billed to
+your own provider account.
 
-- **Monthly credits** — Each user gets a configurable number of AI calls per month (default: 100). 1 credit = 1 AI action (field mapping, answer drafting, résumé tailoring, cover letter).
-- **Admin panel** — Access at `chrome-extension://<id>/admin.html` (password-protected, not linked in UI). Manage users, set per-user credit limits, view usage, toggle the global AI kill switch.
-- **Cost protection** — Triple layer: credit limits + rate limiter (20/min) + daily budget (500/day). Admin can also set spending caps on the provider side.
-- **User-provided keys** — When credits run out, users are guided to add their own OpenAI/Anthropic API key. The extension tracks which users have their own key (visible in admin).
-- **Key security** — All keys stored in Chrome's encrypted `chrome.storage.local`. Keys only travel over HTTPS directly to OpenAI/Anthropic. Never exposed to web pages or other extensions.
+- **Cost protection** — rate limiter (20/min) and a daily call budget (500/day), plus a
+  30-day mapping cache and an answer bank that suppress repeat calls. Set a spending cap on
+  the provider side too.
+- **Key security** — the key lives in `chrome.storage.local`, is read only by the background
+  service worker, and travels over HTTPS directly to the provider you chose. It is never
+  exposed to a web page, a content script, or another extension.
+- **Ollama** — runs locally and needs no key at all.
 
-See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for the full installation guide and [`docs/API_KEY_GUIDE.md`](docs/API_KEY_GUIDE.md) for the step-by-step API key setup instructions.
+See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for installation and
+[`docs/API_KEY_GUIDE.md`](docs/API_KEY_GUIDE.md) for step-by-step key setup.
 
 ## Status / roadmap
 

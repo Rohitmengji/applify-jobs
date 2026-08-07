@@ -1,5 +1,5 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import { getProfile, saveProfile } from '@/core/storage/profileStore';
+import { getProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
 import { recordLearned } from '@/core/storage/learnStore';
 import {
@@ -8,8 +8,9 @@ import {
   extractResumeWithLLM,
   generateCoverLetter,
   tailorResumeWithLLM,
+  testLLM,
 } from '@/core/llm/client';
-import { findAnswer, findDuplicateAnswer } from '@/core/llm/answerBank';
+import { findAnswer, rememberAnswer } from '@/core/llm/answerBank';
 import type { ToBackground, FromBackground, FromContent } from '@/core/messages';
 
 // base64-encode a File, chunked to avoid the call-stack limit on large résumés (§25).
@@ -32,19 +33,18 @@ const HANDLED = new Set<ToBackground['type']>([
   'LLM_EXTRACT_RESUME',
   'LLM_COVER_LETTER',
   'LLM_TAILOR_RESUME',
+  'LLM_TEST',
   'CAPTURE_TAB',
 ]);
 
 export default defineBackground(() => {
   // Open the side panel when the toolbar icon is clicked.
+  // Absent on older Chrome; the user can still open the panel from the context menu.
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 
   // Prune app tracker entries older than 1 year on startup (non-blocking, best-effort).
+  // A failed prune costs disk, not correctness, and retries on the next startup.
   import('@/core/storage/appTracker').then((m) => m.pruneOldApplications()).catch(() => {});
-
-  // Serialize answer-bank auto-saves so concurrent LLM draft responses can't overwrite
-  // each other's profile writes (same pattern as learnStore.ts writeChain).
-  let answerSaveChain: Promise<void> = Promise.resolve();
 
   // --- Service worker keep-alive for long LLM calls ---
   // MV3 service workers are killed after 30s of inactivity. LLM calls (résumé tailoring,
@@ -61,6 +61,7 @@ export default defineBackground(() => {
   function disarmKeepAlive() {
     inflightLLM = Math.max(0, inflightLLM - 1);
     if (inflightLLM === 0) {
+      // Nothing to recover: a stale keep-alive alarm only wakes an idle worker.
       chrome.alarms.clear(KEEPALIVE_ALARM).catch(() => {});
     }
   }
@@ -136,12 +137,14 @@ export default defineBackground(() => {
     if (msg?.type === 'DETECTED' && sender.tab?.id) {
       const count = (msg.fields as unknown[])?.length ?? 0;
       const text = count > 0 ? String(count) : '';
+      // Badge writes race tab teardown; a lost badge is cosmetic and self-corrects.
       chrome.action.setBadgeText({ text, tabId: sender.tab.id }).catch(() => {});
       chrome.action
         .setBadgeBackgroundColor({
           color: count > 0 ? '#6d28d9' : '#9ca3af',
           tabId: sender.tab.id,
         })
+        // Cosmetic, same as above.
         .catch(() => {});
     }
     if (msg?.type === 'LEARN_FIELD' && msg.entries) {
@@ -153,6 +156,7 @@ export default defineBackground(() => {
   // Clear badge when switching to a tab without detected fields
   chrome.tabs.onActivated.addListener(async ({ tabId }) => {
     const text = await chrome.action.getBadgeText({ tabId }).catch(() => '');
+    // Cosmetic, and the tab may already be gone.
     if (!text) chrome.action.setBadgeText({ text: '' }).catch(() => {});
   });
 
@@ -170,6 +174,21 @@ export default defineBackground(() => {
         case 'GET_PROFILE': {
           const profile = await getProfile();
           sendResponse({ type: 'PROFILE', profile } satisfies FromBackground);
+          break;
+        }
+        case 'LLM_TEST': {
+          const profile = await getProfile();
+          if (!profile.settings.llmEnabled) {
+            sendResponse({
+              type: 'LLM_TEST_RESULT',
+              ok: false,
+              provider: '(disabled)',
+              model: '(disabled)',
+              error: 'AI assist is turned off — enable it in Settings.',
+            } satisfies FromBackground);
+            break;
+          }
+          sendResponse({ type: 'LLM_TEST_RESULT', ...(await testLLM()) } satisfies FromBackground);
           break;
         }
         case 'CAPTURE_TAB': {
@@ -232,41 +251,25 @@ export default defineBackground(() => {
           const saved = findAnswer(msg.question, profile.answerBank, 0.4);
           let answer = saved?.answer ?? '';
           let source: 'answerBank' | 'llm' | 'none' = saved ? 'answerBank' : 'none';
+          let error: string | undefined;
+          if (!answer && !profile.settings.llmEnabled) {
+            error = 'AI assist is disabled in Settings.';
+          }
           if (!answer && profile.settings.llmEnabled) {
             try {
               answer = await draftAnswerWithLLM(msg.question, profile);
+              if (!answer) error = 'The AI returned an empty answer — try again.';
               if (answer) {
                 source = 'llm';
-                // Auto-save LLM-drafted answers to the answer bank so the same question
-                // never hits the LLM again. Strip field-type prefixes the side panel adds.
-                // Serialized via answerSaveChain to prevent concurrent write races.
+                // Auto-save LLM-drafted answers so the same question never hits the LLM
+                // again. Strip the field-type prefix the side panel adds. Awaited, not
+                // fire-and-forget: the response keeps the worker alive, so finishing the
+                // write here is what stops MV3 killing it mid-save.
                 const rawQ = msg.question.replace(/^\[FIELD TYPE:[^\]]*\]\s*/g, '').trim();
-                if (rawQ.length >= 5 && answer.length >= 10) {
-                  const draftAnswer = answer;
-                  const run = answerSaveChain.then(async () => {
-                    const freshProfile = await getProfile();
-                    const dup = findDuplicateAnswer(rawQ, freshProfile.answerBank, 0.85);
-                    const exactMatch = freshProfile.answerBank.some(
-                      (a) => a.questionPattern.toLowerCase() === rawQ.toLowerCase(),
-                    );
-                    if (!exactMatch && !dup) {
-                      const entry = {
-                        id: crypto.randomUUID(),
-                        questionPattern: rawQ,
-                        answer: draftAnswer,
-                        tags: ['auto-saved'] as string[],
-                      };
-                      const updated = {
-                        ...freshProfile,
-                        answerBank: [...freshProfile.answerBank, entry],
-                      };
-                      await saveProfile(updated);
-                    }
-                  });
-                  answerSaveChain = run.catch(() => {});
-                }
+                await rememberAnswer(rawQ, answer);
               }
             } catch (e) {
+              error = e instanceof Error ? e.message : String(e);
               console.warn('LLM draft failed', e);
             }
           }
@@ -275,6 +278,7 @@ export default defineBackground(() => {
             uid: msg.uid,
             answer,
             source,
+            error,
           } satisfies FromBackground);
           break;
         }
@@ -334,9 +338,25 @@ export default defineBackground(() => {
           break;
         }
       }
-    })().finally(() => {
-      if (isLLM) disarmKeepAlive();
-    });
+    })()
+      .catch((e) => {
+        // Never leave the channel open on an unexpected throw — the caller would hang
+        // forever (or reject with an opaque port error) with no idea what went wrong.
+        const message = e instanceof Error ? e.message : String(e);
+        console.warn('background handler failed', msg.type, e);
+        if (msg.type === 'LLM_DRAFT_ANSWER') {
+          sendResponse({
+            type: 'LLM_DRAFT_RESULT',
+            uid: msg.uid,
+            answer: '',
+            source: 'none',
+            error: message,
+          } satisfies FromBackground);
+        }
+      })
+      .finally(() => {
+        if (isLLM) disarmKeepAlive();
+      });
     return true; // keep the channel open for the async sendResponse
   });
 });

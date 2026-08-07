@@ -1,4 +1,4 @@
-import { db, type TrackedApplication } from './blobStore';
+import { db, type TrackedApplication, type SubmittedAnswer } from './blobStore';
 
 // Application tracker: logs each application the user fills so they can track
 // what they've applied to, avoid duplicates, and export their history.
@@ -81,6 +81,9 @@ export function extractRole(doc: Document): string {
  * Log an application. Deduplicates by normalized URL within the SAME window findDuplicate
  * warns on (30 days), so re-filling a job you already applied to updates the existing entry
  * instead of creating a second history row.
+ *
+ * Logged as 'in-progress': the extension never submits, so a fill only proves the form was
+ * populated. `markSubmitted` promotes it to 'applied' once the user confirms they sent it.
  */
 export async function logApplication(
   opts: {
@@ -88,6 +91,7 @@ export async function logApplication(
     role: string;
     url: string;
     atsType: string;
+    answers?: SubmittedAnswer[];
   },
   withinDays = 30,
 ): Promise<TrackedApplication | null> {
@@ -103,8 +107,11 @@ export async function logApplication(
     .first();
 
   if (existing) {
-    await db.applications.update(existing.id, { updatedAt: now });
-    return existing;
+    // A later step of the same application contributes more answers; merge by label so a
+    // multi-step wizard ends with the whole picture rather than only its last screen.
+    const merged = mergeAnswers(existing.answers, opts.answers);
+    await db.applications.update(existing.id, { updatedAt: now, answers: merged });
+    return { ...existing, answers: merged };
   }
 
   const app: TrackedApplication = {
@@ -113,13 +120,47 @@ export async function logApplication(
     role: opts.role,
     url: normalizedUrl,
     atsType: opts.atsType,
-    status: 'applied',
+    status: 'in-progress',
     appliedAt: now,
     updatedAt: now,
     notes: '',
+    answers: opts.answers ?? [],
   };
   await db.applications.put(app);
   return app;
+}
+
+function mergeAnswers(
+  prev: SubmittedAnswer[] | undefined,
+  next: SubmittedAnswer[] | undefined,
+): SubmittedAnswer[] {
+  const byLabel = new Map<string, SubmittedAnswer>();
+  for (const a of prev ?? []) byLabel.set(a.label, a);
+  for (const a of next ?? []) byLabel.set(a.label, a); // a re-fill wins
+  return [...byLabel.values()];
+}
+
+/**
+ * The user confirms they submitted the application at `url`. This is the only signal the
+ * extension has that a fill was actually correct — it never submits on its own.
+ */
+export async function markSubmitted(url: string): Promise<TrackedApplication | null> {
+  const normalizedUrl = normalizeUrl(url);
+  const now = Date.now();
+  const existing = await db.applications
+    .where('url')
+    .equals(normalizedUrl)
+    .reverse()
+    .sortBy('appliedAt');
+  const app = existing[0];
+  if (!app) return null;
+  await db.applications.update(app.id, { status: 'applied', appliedAt: now, updatedAt: now });
+  return { ...app, status: 'applied', appliedAt: now, updatedAt: now };
+}
+
+/** Applications the user has confirmed submitting on this ATS — 0 means "first time here". */
+export async function countSubmittedOn(atsType: string): Promise<number> {
+  return db.applications.filter((a) => a.atsType === atsType && a.status !== 'in-progress').count();
 }
 
 /** Get all applications, most recent first */
@@ -150,7 +191,9 @@ export async function findDuplicate(
   const result = await db.applications
     .where('url')
     .equals(normalizedUrl)
-    .filter((a) => a.appliedAt > cutoff)
+    // Only a confirmed submission is a duplicate — warning "you already applied" because you
+    // filled this same form five minutes ago and never sent it is just noise.
+    .filter((a) => a.appliedAt > cutoff && a.status !== 'in-progress')
     .first();
   return result ?? null;
 }

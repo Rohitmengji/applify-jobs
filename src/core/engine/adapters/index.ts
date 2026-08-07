@@ -9,27 +9,23 @@ import { workday } from './workday';
 import { icims } from './icims';
 import { successfactors } from './successfactors';
 import { oracle } from './oracle';
-import { indeed } from './indeed';
 import { jobvite } from './jobvite';
-import { linkedin } from './linkedin';
-import { bamboohr } from './bamboohr';
-import { recruitee } from './recruitee';
-import { teamtailor } from './teamtailor';
-import { breezyhr } from './breezyhr';
-import { comeet } from './comeet';
-import { pinpoint } from './pinpoint';
-import { personio } from './personio';
-import { rippling } from './rippling';
-import { wellfound } from './wellfound';
-import { dice } from './dice';
-import { ziprecruiter } from './ziprecruiter';
 import { naukri } from './naukri';
-import { joincom } from './joincom';
-import { zohorecruit } from './zohorecruit';
-import { keka } from './keka';
 
 // IMPLEMENTATION.md §14.2 — registry. Order matters: most specific first.
-// 28 adapters covering all major ATS platforms + job boards worldwide.
+//
+// ATS vendors only. LinkedIn and Indeed were deliberately cut (T-17): they are job boards
+// whose terms restrict automated *interaction*, not merely automated submission, so the
+// human-submit invariant is not an obvious carve-out. See docs/DECISIONS.md.
+//
+// Fourteen more were cut in T-11. Every one was a `name` attribute lookup table for the
+// same canonical fields, which the generic matcher now resolves unaided — they bought a
+// confidence badge, not coverage, while each carried an independent risk of mis-filling a
+// form nobody had ever tested. src/tests/adapterRedundancy.test.ts is the evidence, and it
+// stays so the claim keeps being checked.
+//
+// What remains earns its place by doing something the generic path cannot: multi-step
+// wizard navigation, or detection of controls that are not ordinary inputs.
 export const ADAPTERS: SiteAdapter[] = [
   greenhouse,
   lever,
@@ -37,24 +33,8 @@ export const ADAPTERS: SiteAdapter[] = [
   ashby,
   smartrecruiters,
   jobvite,
-  linkedin,
-  bamboohr,
-  recruitee,
-  teamtailor,
-  breezyhr,
-  comeet,
-  pinpoint,
-  personio,
-  rippling,
-  wellfound,
   naukri,
-  joincom,
-  zohorecruit,
-  keka,
-  dice,
-  ziprecruiter,
   jazzhr,
-  indeed,
   workday,
   icims,
   successfactors,

@@ -125,7 +125,7 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
         onChange={(e) => setInput(e.target.value)}
         placeholder="Paste job URLs (one per line)\u2026"
         rows={3}
-        className="mb-2 w-full resize-none rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+        className="mb-2 w-full resize-none rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
       />
       <div className="mb-3 flex gap-2">
         <button

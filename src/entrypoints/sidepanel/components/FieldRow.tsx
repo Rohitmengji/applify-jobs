@@ -1,7 +1,27 @@
 import { useRef, useState } from 'react';
-import type { DetectedField } from '@/core/types';
+import type { DetectedField, FillSource } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
-import { SOURCE_BADGE, confidenceColor, needsReview, fieldLabel } from '../lib/ui';
+import {
+  SOURCE_BADGE,
+  TIER_BADGE,
+  SENSITIVE_NOTICE,
+  fillTier,
+  needsReview,
+  fieldLabel,
+  questionText,
+} from '../lib/ui';
+
+// Shown when the engine recorded no specific reason — honest about the layer that decided,
+// rather than inventing provenance the system doesn't actually have.
+const PROVENANCE_FALLBACK: Record<FillSource, string> = {
+  adapter: 'Matched by this site’s built-in adapter.',
+  heuristic: 'Matched by label to a field in your profile.',
+  answerBank: 'A saved answer of yours matched this question.',
+  llm: 'Drafted by AI from your profile — not previously confirmed by you.',
+  learned: 'You answered this on an earlier application.',
+  manual: 'You typed this.',
+  none: 'Nothing matched this field — it’s yours to answer.',
+};
 
 interface Props {
   field: DetectedField;
@@ -14,7 +34,8 @@ interface Props {
    *  auto-save the answer for future reuse. May return a promise that resolves to `true`
    *  when the value was actually learned (so we can show a brief "saved" pulse). */
   onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
-  onDraft: (field: DetectedField) => void;
+  /** Resolves to an error message when nothing could be drafted, or null on success. */
+  onDraft: (field: DetectedField) => void | Promise<string | null | void>;
   onSaveAnswer?: (question: string, answer: string) => void;
 }
 
@@ -34,9 +55,25 @@ export function FieldRow({
   const s = field.signals;
   const badge = SOURCE_BADGE[field.source];
   const review = needsReview(field, threshold);
+  const tierName = fillTier(field, threshold);
+  const tier = TIER_BADGE[tierName];
+  const [showWhy, setShowWhy] = useState(false);
   // Brief visual confirmation that the answer was captured to the learned store. Cleared
   // automatically after 2s so it doesn't linger.
   const [justLearned, setJustLearned] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const draft = async () => {
+    setDrafting(true);
+    setDraftError(null);
+    try {
+      setDraftError((await onDraft(field)) ?? null);
+    } catch (e) {
+      setDraftError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDrafting(false);
+    }
+  };
   const learnedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashLearned = () => {
     setJustLearned(true);
@@ -51,13 +88,19 @@ export function FieldRow({
     : undefined;
   // Free-text: explicitly mapped to freeText, OR an unmapped textarea/text field that
   // an open question would land in. Either way, offer "Draft with AI" (§17/§20, #13).
+  // A real open question is a sentence — the length floor keeps the button off single-word
+  // controls like a location "Search" combobox, where a drafted paragraph is nonsense.
+  // Sensitive questions are excluded outright: we leave them blank, so offering to draft
+  // one would both contradict that and ship a protected-class question to a third party.
   const isFreeText =
-    field.mappedKey === 'freeText' ||
-    field.mappedKey === 'documents.coverLetter' ||
-    (field.mappedKey === null && (field.kind === 'textarea' || field.kind === 'text'));
+    tierName !== 'sensitive' &&
+    questionText(field).length >= 10 &&
+    (field.mappedKey === 'freeText' ||
+      field.mappedKey === 'documents.coverLetter' ||
+      (field.mappedKey === null && (field.kind === 'textarea' || field.kind === 'text')));
 
   // Detect cover letter fields specifically for the prominent "Generate from JD" button
-  const label = (s.label || s.ariaLabel || s.placeholder || '').toLowerCase();
+  const label = questionText(field).toLowerCase();
   const isCoverLetter =
     field.mappedKey === 'documents.coverLetter' ||
     /cover letter|covering letter|motivation letter|why .* (this|the) (role|position|company|job)|tell us why|why.*join/i.test(
@@ -70,10 +113,10 @@ export function FieldRow({
       aria-labelledby={`oca-field-label-${field.uid}`}
       className={`flex flex-col gap-1.5 border-b border-slate-700/50 px-3 py-2.5 transition-colors ${review ? 'bg-amber-900/20' : 'hover:bg-slate-800/30'}`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <span
           id={`oca-field-label-${field.uid}`}
-          className="truncate text-xs font-medium text-slate-200"
+          className="line-clamp-2 text-[13px] font-medium leading-snug text-slate-100"
           title={fieldLabel(field)}
         >
           {fieldLabel(field)}
@@ -90,20 +133,41 @@ export function FieldRow({
             </span>
           )}
           <span
-            role="img"
-            aria-label={`${Math.round(field.confidence * 100)} percent confident`}
-            className={`h-2 w-2 rounded-full ${confidenceColor(field.confidence)} ring-1 ring-white`}
-            title={`${Math.round(field.confidence * 100)}% confident`}
-          />
-          <span
-            aria-label={`Source: ${field.source}${field.reason ? ` — ${field.reason}` : ''}`}
-            className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${badge.cls} cursor-help`}
-            title={field.reason ?? `Source: ${field.source}`}
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${tier.cls}`}
+            aria-label={tier.full}
+            title={tier.full}
           >
-            {badge.label}
+            {tier.label}
           </span>
+          <button
+            onClick={() => setShowWhy((v) => !v)}
+            aria-expanded={showWhy}
+            aria-label={`Why this value? Source: ${field.source}`}
+            title="Where did this come from?"
+            className="rounded-full border border-slate-600 px-1.5 text-[10px] leading-4 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+          >
+            ⓘ
+          </button>
         </span>
       </div>
+
+      {showWhy && (
+        <div className="rounded-md border border-slate-700 bg-slate-800/60 px-2 py-1 text-[10px] leading-snug text-slate-300">
+          <div>{tier.full}</div>
+          <div className="mt-1 text-slate-400">
+            <span className={`mr-1.5 rounded px-1 py-0.5 font-semibold ${badge.cls}`}>
+              {badge.label}
+            </span>
+            {field.reason ?? PROVENANCE_FALLBACK[field.source]}
+          </div>
+        </div>
+      )}
+
+      {tierName === 'sensitive' && (
+        <div className="rounded-md border border-slate-600/60 bg-slate-800/60 px-2 py-1 text-[10px] leading-snug text-slate-300">
+          🔒 {SENSITIVE_NOTICE}
+        </div>
+      )}
 
       <ValueEditor
         field={field}
@@ -124,19 +188,29 @@ export function FieldRow({
 
       {isFreeText && isCoverLetter && !field.value && (
         <button
-          onClick={() => onDraft(field)}
-          className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm"
+          onClick={draft}
+          disabled={drafting}
+          className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
         >
-          ✨ Generate Cover Letter from Job Description
+          {drafting ? '⏳ Generating…' : '✨ Generate Cover Letter from Job Description'}
         </button>
       )}
       {isFreeText && !isCoverLetter && (
         <button
-          onClick={() => onDraft(field)}
-          className="self-start text-[11px] text-purple-400 hover:underline"
+          onClick={draft}
+          disabled={drafting}
+          className="self-start rounded-md border border-purple-600/40 bg-purple-950/50 px-2 py-1 text-[11px] font-medium text-purple-300 transition hover:bg-purple-900/50 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          ✨ Draft with AI
+          {drafting ? '⏳ Drafting…' : '✨ Draft with AI'}
         </button>
+      )}
+      {draftError && (
+        <span
+          role="alert"
+          className="rounded-md border border-red-700/50 bg-red-950/40 px-2 py-1 text-[11px] text-red-300"
+        >
+          {draftError}
+        </span>
       )}
       {suggestions && suggestions.length > 0 && !field.value && (
         <div className="mt-1 space-y-1">
@@ -159,19 +233,17 @@ export function FieldRow({
         isFreeText &&
         onSaveAnswer && (
           <button
-            onClick={() =>
-              onSaveAnswer(
-                field.signals.label || field.signals.ariaLabel || field.signals.placeholder || '',
-                field.value!,
-              )
-            }
+            onClick={() => onSaveAnswer(questionText(field), field.value!)}
             className="self-start flex items-center gap-1 rounded-md bg-teal-900/30 border border-teal-700/50 px-2 py-1 text-[10px] font-medium text-teal-300 transition hover:bg-teal-900/50"
           >
             <span>🧠</span> Save to Training — auto-fills next time
           </button>
         )}
       {error && (
-        <span role="alert" className="text-[11px] text-red-600">
+        <span
+          role="alert"
+          className="rounded-md border border-red-700/50 bg-red-950/40 px-2 py-1 text-[11px] leading-snug text-red-300"
+        >
           {error}
         </span>
       )}
@@ -218,7 +290,7 @@ function ValueEditor({
     return (
       <div
         aria-labelledby={labelId}
-        className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-400"
+        className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[12px] text-slate-400"
       >
         {v || 'Résumé will be attached on Fill'}
       </div>
@@ -261,7 +333,7 @@ function ValueEditor({
           set(e.target.value);
           commit(e.target.value);
         }}
-        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-200"
+        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] text-slate-100"
       >
         <option value="">— select —</option>
         {unmatched && <option value={v}>{v} (no exact match)</option>}
@@ -286,7 +358,7 @@ function ValueEditor({
         onFocus={() => (focusValue.current = v)}
         onBlur={() => flushAndCommit(v)}
         rows={3}
-        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-200"
+        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] leading-snug text-slate-100 focus:border-indigo-400"
       />
     );
   }
@@ -302,7 +374,7 @@ function ValueEditor({
       }}
       onFocus={() => (focusValue.current = v)}
       onBlur={() => flushAndCommit(v)}
-      className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-200"
+      className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[13px] text-slate-100 focus:border-indigo-400"
     />
   );
 }

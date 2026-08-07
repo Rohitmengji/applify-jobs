@@ -95,6 +95,11 @@ export const SYNONYMS: Partial<Record<ProfileKey, string[]>> = {
     'city/town',
     'current city',
     'home city',
+    // Application forms overwhelmingly use "location" for where the candidate is based.
+    'location',
+    'current location',
+    'your location',
+    'based in',
   ],
   'personal.address.state': [
     'state',

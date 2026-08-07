@@ -7,7 +7,16 @@ const MAX_ENTRIES = 50;
 
 export interface ErrorEntry {
   timestamp: number;
-  component: 'fill' | 'detect' | 'llm' | 'adapter' | 'wizard' | 'content' | 'background';
+  component:
+    | 'fill'
+    | 'detect'
+    | 'llm'
+    | 'adapter'
+    | 'wizard'
+    | 'content'
+    | 'background'
+    | 'panel'
+    | 'options';
   message: string;
   fieldUid?: string;
   adapterId?: string;

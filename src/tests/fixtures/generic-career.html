@@ -1,0 +1,80 @@
+&lt;!doctype html&gt;
+&lt;!--
+  A self-hosted career page of the kind no adapter will ever be written for: a React
+  build with generated ids, test hooks instead of labels, a legend-labelled radio group,
+  help text in aria-describedby, and a skills table. Every signal here is one a real ATS
+  exposes; none of it is the clean <label for> the generic matcher was tuned against.
+
+  This fixture is the regression harness for F-03. It has no adapter on purpose.
+--&gt;
+<html lang="en">
+  <body>
+    <form id="application-form">
+      <!-- Test hooks, no visible label association (Workday/Greenhouse-style). -->
+      <div class="field">
+        <span class="fieldLabel">Legal first name</span>
+        <input type="text" data-automation-id="candidateFirstName" id=":r3a:" />
+      </div>
+      <div class="field">
+        <span class="fieldLabel">Legal last name</span>
+        <input type="text" data-qa="candidateLastName" id="mui-4821" />
+      </div>
+
+      <!-- camelCase / snake_case names with vendor prefixes and no label at all. -->
+      <input type="text" data-testid="applicantEmailAddress" id=":r3b:" />
+      <input type="text" name="cand_home_phone_number" id="mui-4822" />
+      <input type="text" name="_systemfield_linkedinUrl" id=":r3c:" />
+      <input type="text" name="applicant[githubProfileUrl]" id="mui-4823" />
+
+      <!-- Placeholder is the only signal. -->
+      <input type="text" placeholder="Portfolio or personal website" id=":r3d:" />
+
+      <!-- Radio group labelled only by its legend. -->
+      <fieldset>
+        <legend>Are you legally authorized to work in the United States?</legend>
+        <label><input type="radio" name="q_1847" value="Yes" /> Yes</label>
+        <label><input type="radio" name="q_1847" value="No" /> No</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Will you now or in the future require visa sponsorship?</legend>
+        <label><input type="radio" name="q_1848" value="Yes" /> Yes</label>
+        <label><input type="radio" name="q_1848" value="No" /> No</label>
+      </fieldset>
+
+      <!-- Help text carries the meaning; the visible label is a bare word. -->
+      <div class="field">
+        <span class="fieldLabel">Expected</span>
+        <input type="text" id=":r3e:" aria-describedby="salary-help" />
+        <p id="salary-help">Your expected annual base salary in USD</p>
+      </div>
+
+      <!-- Address block: city/state are unlabelled, postal code is length-constrained. -->
+      <div class="field">
+        <span class="fieldLabel">Street</span>
+        <input type="text" data-automation-id="addressLine1" id=":r3f:" />
+      </div>
+      <input type="text" data-automation-id="addressCity" id=":r40:" />
+      <input type="text" data-automation-id="addressRegion" id=":r41:" />
+      <input type="text" data-testid="postalCode" id=":r42:" maxlength="10" />
+
+      &lt;!-- Contact grid: the row header is the only thing identifying each control. --&gt;
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Contact method</th>
+            <th scope="col">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Mobile phone</th>
+            <td><input type="text" id=":r43:" /></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <input type="file" data-automation-id="resumeUpload" id=":r44:" />
+    </form>
+  </body>
+</html>

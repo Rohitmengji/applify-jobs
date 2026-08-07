@@ -13,6 +13,7 @@ export type ToContent =
   | { type: 'GET_PAGE_INFO' } // extract company + role from the page
   | { type: 'WIZARD_NEXT' } // advance one step
   | { type: 'WIZARD_RUN' } // run to the review step
+  | { type: 'WIZARD_STOP' } // halt a run in progress (bypasses the in-flight lock)
   | { type: 'VERIFY'; uids: string[] } // read back filled values for verification
   | { type: 'PING' };
 
@@ -50,6 +51,7 @@ export type ToBackground =
       baseText?: string; // extracted text of the user's existing résumé (PDF), if available
     }
   | { type: 'GET_PROFILE' }
+  | { type: 'LLM_TEST' }
   | { type: 'CAPTURE_TAB' }; // capture visible tab screenshot from background (has permission)
 
 export type FromBackground =
@@ -57,11 +59,18 @@ export type FromBackground =
       type: 'LLM_MAP_RESULT';
       mappings: { uid: string; key: string | null; confidence: number }[];
     }
-  | { type: 'LLM_DRAFT_RESULT'; uid: string; answer: string; source: 'answerBank' | 'llm' | 'none' }
+  | {
+      type: 'LLM_DRAFT_RESULT';
+      uid: string;
+      answer: string;
+      source: 'answerBank' | 'llm' | 'none';
+      error?: string;
+    }
   | { type: 'LLM_EXTRACT_RESULT'; data: unknown; error?: string } // raw JSON; validated at merge time
   | { type: 'LLM_COVER_LETTER_RESULT'; text: string; error?: string }
   | { type: 'LLM_TAILOR_RESULT'; data: unknown; error?: string } // raw JSON; validated at render time
   | { type: 'PROFILE'; profile: unknown }
+  | { type: 'LLM_TEST_RESULT'; ok: boolean; provider: string; model: string; error?: string }
   | { type: 'CAPTURE_TAB_RESULT'; dataUrl: string | null };
 
 // Typed helpers -----------------------------------------------------------
@@ -90,7 +99,9 @@ type BackgroundResponseMap = {
   LLM_EXTRACT_RESUME: Extract<FromBackground, { type: 'LLM_EXTRACT_RESULT' }>;
   LLM_COVER_LETTER: Extract<FromBackground, { type: 'LLM_COVER_LETTER_RESULT' }>;
   LLM_TAILOR_RESUME: Extract<FromBackground, { type: 'LLM_TAILOR_RESULT' }>;
+  LLM_TEST: Extract<FromBackground, { type: 'LLM_TEST_RESULT' }>;
   GET_PROFILE: Extract<FromBackground, { type: 'PROFILE' }>;
+  CAPTURE_TAB: Extract<FromBackground, { type: 'CAPTURE_TAB_RESULT' }>;
 };
 
 /**
@@ -113,14 +124,6 @@ export function sendTypedToBackground<
   T extends ToBackground & { type: keyof BackgroundResponseMap },
 >(msg: T): Promise<BackgroundResponseMap[T['type']]> {
   return chrome.runtime.sendMessage(msg) as Promise<BackgroundResponseMap[T['type']]>;
-}
-
-// Legacy untyped helpers (still used in existing code; prefer sendTyped* for new code)
-export function sendToContent<R = FromContent>(tabId: number, msg: ToContent): Promise<R> {
-  return chrome.tabs.sendMessage(tabId, msg) as Promise<R>;
-}
-export function sendToBackground<R = FromBackground>(msg: ToBackground): Promise<R> {
-  return chrome.runtime.sendMessage(msg) as Promise<R>;
 }
 
 // In the content script, listen with:

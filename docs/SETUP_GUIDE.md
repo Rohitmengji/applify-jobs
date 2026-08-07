@@ -10,7 +10,7 @@
 
 ## Option A: Install from Pre-built Package (Recommended)
 
-1. Download the latest `.zip` from the shared link (provided by your admin).
+1. Download the latest `.zip` release.
 2. Unzip to a folder on your machine (e.g., `~/Extensions/oneclick-apply`).
 3. Open Chrome → navigate to `chrome://extensions`.
 4. Enable **Developer mode** (toggle in the top-right corner).
@@ -59,13 +59,20 @@ Complete at least these sections:
 
 ### Step 3: Configure AI (Optional)
 
+The extension works fully without AI — adapters and the heuristic matcher handle the fill.
+AI only adds answer drafting, résumé extraction, cover letters and mapping for fields the
+matcher could not place.
+
 Go to the **Settings** tab:
 
 1. Toggle **"Enable AI assist"** ON.
-2. Your admin may have already configured a shared API key with monthly credits.
-3. Check your credit balance in the **Settings** tab under "AI Credits".
-4. If you have credits remaining, AI features work automatically.
-5. If credits are exhausted, you can add your own API key (see below).
+2. Choose a provider and paste your own API key. See
+   [API_KEY_GUIDE.md](./API_KEY_GUIDE.md) for where to get one.
+3. Click **"Test AI connection"** to confirm it works.
+
+Calls are billed to your own provider account. Nothing is shared, and there is no allowance
+to run out of. If you prefer to keep everything on your machine, point the provider at a
+local **Ollama** instance — no key required.
 
 ### Step 4: Test It
 
@@ -77,24 +84,22 @@ Go to the **Settings** tab:
 
 ---
 
-## AI Credits System
+## Keeping AI costs down
 
-Your admin allocates monthly AI credits to each user:
+Your key, your bill — so the extension is built to call as little as possible:
 
-- **1 credit = 1 AI-assisted action** (field mapping, answer drafting, résumé tailoring, etc.)
-- Credits reset on the 1st of each month.
-- Check remaining credits: **Settings → AI Credits** section.
+- Deterministic matching runs first; the model is only asked about what is left over.
+- Field mappings are cached for 30 days, and answers you have given before are reused from
+  the answer bank rather than re-drafted.
+- A rate limiter (20 calls/minute) and a daily budget (500 calls/day) cap runaway usage.
+- **Settings → AI usage** shows your local call and token counts.
 
-### When Credits Run Out
-
-When your monthly credits are exhausted, you have two options:
-
-1. **Wait for next month's reset** (credits renew automatically on the 1st).
-2. **Add your own API key** (see the API Key Guide below).
+Set a spending cap on the provider side as well — it is the only limit the extension cannot
+enforce for you.
 
 ---
 
-## Adding Your Own API Key (When Credits Are Exhausted)
+## Adding Your Own API Key
 
 See the full step-by-step guide: [API_KEY_GUIDE.md](./API_KEY_GUIDE.md)
 
@@ -109,13 +114,13 @@ See the full step-by-step guide: [API_KEY_GUIDE.md](./API_KEY_GUIDE.md)
 
 ## Troubleshooting
 
-| Problem                                | Solution                                                   |
-| -------------------------------------- | ---------------------------------------------------------- |
-| Extension not showing in toolbar       | Click the puzzle icon → pin OneClick Apply                 |
-| "No API key configured" error          | Add your own key in Settings, or contact admin for credits |
-| Fields not detected                    | Refresh the page, then click Detect again                  |
-| Side panel won't open                  | Right-click toolbar icon → "Open side panel"               |
-| Extension disabled after Chrome update | Go to chrome://extensions → re-enable it                   |
+| Problem                                | Solution                                                     |
+| -------------------------------------- | ------------------------------------------------------------ |
+| Extension not showing in toolbar       | Click the puzzle icon → pin OneClick Apply                   |
+| "No API key configured" error          | Add your own key in Settings, or use a local Ollama instance |
+| Fields not detected                    | Refresh the page, then click Detect again                    |
+| Side panel won't open                  | Right-click toolbar icon → "Open side panel"                 |
+| Extension disabled after Chrome update | Go to chrome://extensions → re-enable it                     |
 
 ---
 

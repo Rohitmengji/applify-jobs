@@ -56,7 +56,7 @@ jobs:
       - run: pnpm build
       - name: Static-bundle budget
         run: |
-          BUDGET=$((7 * 1024 * 1024))   # 7 MiB ceiling (current build ≈ 0.5 MiB)
+          BUDGET=$((7 * 1024 * 1024))   # 7 MiB ceiling (current build ≈ 3.4 MiB)
           SIZE=$(du -sb .output/chrome-mv3 | cut -f1)
           echo "Static bundle: $SIZE bytes (budget $BUDGET bytes)"
           if [ "$SIZE" -gt "$BUDGET" ]; then
@@ -70,36 +70,15 @@ jobs:
           retention-days: 7
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # E2E: real Chromium with the built extension loaded. Runs on nightly + on any
-  # PR that touches the surfaces that can regress live-page behavior. Not part of
-  # the required ci-gate — a flaky headed browser must not block unrelated PRs.
-  e2e-changes:
-    name: Detect E2E-relevant changes
-    runs-on: ubuntu-latest
-    outputs:
-      relevant: ${{ steps.filter.outputs.relevant }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            relevant:
-              - 'src/core/engine/**'
-              - 'src/entrypoints/**'
-              - 'e2e/**'
-              - 'wxt.config.ts'
-
+  # E2E: real Chromium with the built extension loaded. Every spec intercepts its own
+  # requests and serves a local fixture, so there is no network and no flake budget to
+  # spend — which is why this is a required check rather than a nightly one. The entire
+  # value of this product is live-page behaviour; gating on unit tests alone would let a
+  # fill-engine regression merge green.
   e2e:
     name: E2E (real Chromium)
     runs-on: ubuntu-latest
-    needs: [build, e2e-changes]
-    # dorny/paths-filter only evaluates when there's a diff to compare (a PR, or a push with
-    # a parent commit) — on schedule/workflow_dispatch there's no base to diff, so run always.
-    if: |
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      needs.e2e-changes.outputs.relevant == 'true'
+    needs: [build]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -110,9 +89,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm e2e:install
-      # MV3 extensions require a headed browser — run headed under xvfb on Linux.
-      - name: Run Playwright E2E (headed under xvfb)
-        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' pnpm e2e
+      # Chrome's headless mode loads MV3 extensions, so no xvfb is needed.
+      - run: pnpm e2e
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -124,14 +102,15 @@ jobs:
   ci-gate:
     name: CI Gate
     runs-on: ubuntu-latest
-    needs: [lint-type-check, test, build]
+    needs: [lint-type-check, test, build, e2e]
     if: always()
     steps:
       - name: Verify all required jobs passed
         run: |
           if [ "${{ needs.lint-type-check.result }}" != "success" ] || \
              [ "${{ needs.test.result }}" != "success" ] || \
-             [ "${{ needs.build.result }}" != "success" ]; then
+             [ "${{ needs.build.result }}" != "success" ] || \
+             [ "${{ needs.e2e.result }}" != "success" ]; then
             echo "::error::One or more required checks failed."
             exit 1
           fi

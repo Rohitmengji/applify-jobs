@@ -1,0 +1,46 @@
+&lt;!--
+  Jobvite hosted application. The adapter maps by both `name` and the vendor's `jv_*` ids,
+  and its token matcher exists to stop a short pattern like "city" matching inside
+  "ethnicity" — so this fixture carries that trap deliberately.
+--&gt;
+<html lang="en">
+  <body>
+    <form id="jv-application" data-step="2">
+      <label for="jv_first_name">First Name</label>
+      <input type="text" id="jv_first_name" name="firstName" />
+
+      <label for="jv_last_name">Last Name</label>
+      <input type="text" id="jv_last_name" name="lastName" />
+
+      <label for="jv_email">Email</label>
+      <input type="email" id="jv_email" name="email" />
+
+      <label for="jv_phone">Phone Number</label>
+      <input type="tel" id="jv_phone" name="phone-number" />
+
+      <label for="jv_address">Street Address</label>
+      <input type="text" id="jv_address" name="address" />
+
+      <label for="jv_city">City</label>
+      <input type="text" id="jv_city" name="city" />
+
+      <label for="jv_state">State</label>
+      <input type="text" id="jv_state" name="state" />
+
+      <label for="jv_zip">Zip Code</label>
+      <input type="text" id="jv_zip" name="zip" />
+
+      <label for="jv_linkedin">LinkedIn Profile</label>
+      <input type="url" id="jv_linkedin" name="linkedin" />
+
+      &lt;!-- The trap: "ethnicity" ends in "city" and is a protected field. --&gt;
+      <label for="jv_eeo_ethnicity">Ethnicity</label>
+      <input type="text" id="jv_eeo_ethnicity" name="ethnicity" />
+
+      <input type="file" id="jv_resume" name="resume" />
+
+      <button type="button" id="next">Continue</button>
+      <button type="submit" id="submit">Submit Application</button>
+    </form>
+  </body>
+</html>

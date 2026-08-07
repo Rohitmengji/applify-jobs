@@ -1,8 +1,10 @@
+import { read, stamp } from './versioned';
 // Batch apply: queue multiple job URLs, process them one by one.
 // The user reviews each application before submitting — never auto-submits.
 // Stored in chrome.storage.session (cleared on browser close).
 
 const KEY = 'batchQueue';
+const VERSION = 1;
 const MAX_BATCH_ITEMS = 100;
 
 export interface BatchItem {
@@ -15,7 +17,7 @@ export interface BatchItem {
 
 export async function getBatchQueue(): Promise<BatchItem[]> {
   const raw = await chrome.storage.session.get(KEY);
-  return (raw[KEY] as BatchItem[] | undefined) ?? [];
+  return read(raw[KEY], VERSION, [] as BatchItem[]);
 }
 
 export async function addToQueue(urls: string[]): Promise<BatchItem[]> {
@@ -29,7 +31,7 @@ export async function addToQueue(urls: string[]): Promise<BatchItem[]> {
       addedAt: Date.now(),
     }));
   const updated = [...queue, ...newItems].slice(-MAX_BATCH_ITEMS);
-  await chrome.storage.session.set({ [KEY]: updated });
+  await chrome.storage.session.set({ [KEY]: stamp(VERSION, updated) });
   return updated;
 }
 
@@ -40,12 +42,17 @@ export async function updateBatchItem(
   const queue = await getBatchQueue();
   const item = queue.find((q) => q.id === id);
   if (item) Object.assign(item, patch);
-  await chrome.storage.session.set({ [KEY]: queue });
+  await chrome.storage.session.set({ [KEY]: stamp(VERSION, queue) });
 }
 
 export async function removeFromQueue(id: string): Promise<void> {
   const queue = await getBatchQueue();
-  await chrome.storage.session.set({ [KEY]: queue.filter((q) => q.id !== id) });
+  await chrome.storage.session.set({
+    [KEY]: stamp(
+      VERSION,
+      queue.filter((q) => q.id !== id),
+    ),
+  });
 }
 
 export async function clearQueue(): Promise<void> {

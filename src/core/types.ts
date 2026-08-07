@@ -26,6 +26,10 @@ export interface FieldSignals {
   autocomplete: string; // the HTML autocomplete attribute, if any
   nearbyText: string; // visible text immediately preceding the control
   required: boolean;
+  testId?: string; // data-automation-id / data-qa / data-testid — stable across tenants
+  legend?: string; // enclosing <fieldset><legend> — often the only label on a radio group
+  tableHeader?: string; // associated <th> text for grid-shaped forms
+  describedBy?: string; // resolved aria-describedby help text
   options?: string[]; // for selects / radio groups / custom dropdowns
   minLength?: number; // HTML minlength attribute
   maxLength?: number; // HTML maxlength attribute
@@ -57,4 +61,5 @@ export type WizardStatus =
   | { phase: 'ready'; step: number; totalSteps?: number }
   | { phase: 'filling'; step: number }
   | { phase: 'review'; step: number }
+  | { phase: 'stopped'; step: number }
   | { phase: 'error'; message: string };

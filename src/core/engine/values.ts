@@ -6,6 +6,48 @@ import { countryInText, sameCountry } from './countries';
 // Returns null when the value should be supplied another way (files via FILL_FILE,
 // experience/education per-row, free-text via answer-bank/LLM) or is empty.
 
+/** "YYYY" or "YYYY-MM" → months since year 0, so spans can be compared and summed. */
+function toMonths(date: string | undefined): number | null {
+  if (!date) return null;
+  const [y, m] = date.split('-');
+  const year = parseInt(y, 10);
+  if (isNaN(year)) return null;
+  const month = parseInt(m ?? '1', 10);
+  return year * 12 + (isNaN(month) ? 0 : month - 1);
+}
+
+/**
+ * Total professional experience in years, rounded to one decimal.
+ *
+ * Merges overlapping spans (concurrent roles must not double-count) and sums only the
+ * months actually worked, so career gaps are excluded. `null` when no row has a usable
+ * start date — better to leave the field for the user than to invent a number.
+ */
+export function totalExperienceYears(profile: Profile, now = new Date()): number | null {
+  const nowMonths = now.getFullYear() * 12 + now.getMonth();
+  const spans: [number, number][] = [];
+  for (const e of profile.experience) {
+    const start = toMonths(e.startDate);
+    if (start == null) continue;
+    const end = e.current ? nowMonths : (toMonths(e.endDate) ?? nowMonths);
+    if (end >= start) spans.push([start, Math.min(end, nowMonths)]);
+  }
+  if (spans.length === 0) return null;
+
+  spans.sort((a, b) => a[0] - b[0]);
+  let months = 0;
+  let [curStart, curEnd] = spans[0];
+  for (const [s, e] of spans.slice(1)) {
+    if (s <= curEnd) curEnd = Math.max(curEnd, e);
+    else {
+      months += curEnd - curStart;
+      [curStart, curEnd] = [s, e];
+    }
+  }
+  months += curEnd - curStart;
+  return Math.round((months / 12) * 10) / 10;
+}
+
 function getPath(obj: unknown, path: string): unknown {
   return path.split('.').reduce<unknown>((o, k) => {
     if (o != null && typeof o === 'object') return (o as Record<string, unknown>)[k];

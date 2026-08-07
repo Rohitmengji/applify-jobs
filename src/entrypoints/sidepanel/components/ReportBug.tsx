@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { saveBugReport } from '@/core/storage/bugReports';
-import type { FromBackground } from '@/core/messages';
+import { sendTypedToBackground } from '@/core/messages';
 
 interface Props {
   adapterId: string | null;
@@ -37,9 +37,7 @@ export function ReportBug({
     setCaptureError('');
     try {
       // Use background worker to capture (side panel doesn't have direct tab capture permission)
-      const res = (await chrome.runtime.sendMessage({
-        type: 'CAPTURE_TAB',
-      })) as FromBackground;
+      const res = await sendTypedToBackground({ type: 'CAPTURE_TAB' });
       if (res?.type === 'CAPTURE_TAB_RESULT' && res.dataUrl) {
         setScreenshot(res.dataUrl);
       } else {
@@ -119,7 +117,7 @@ export function ReportBug({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="What went wrong? (e.g. 'Phone field not filling')"
-        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
       />
 
       <textarea
@@ -127,14 +125,14 @@ export function ReportBug({
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Steps to reproduce, which field failed, what you expected..."
         rows={3}
-        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:border-indigo-500 focus:outline-none"
+        className="w-full resize-none rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
       />
 
       <div className="flex items-center gap-2 flex-wrap">
         <button
           onClick={captureScreenshot}
           disabled={capturing}
-          className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+          className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {screenshot ? '✓ Screenshot taken' : capturing ? '📸...' : '📸 Auto-capture'}
         </button>

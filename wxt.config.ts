@@ -1,5 +1,6 @@
 import { defineConfig } from 'wxt';
 import { ATS_MATCH_PATTERNS } from './src/core/atsHosts';
+import { version } from './package.json';
 
 // WXT generates manifest.json from this config + the entrypoint files.
 // Content-script registration lives in src/entrypoints/content.ts (WXT convention).
@@ -19,7 +20,8 @@ export default defineConfig({
     name: 'OneClick Apply',
     description:
       'Fill job application forms across every ATS with one click. You review and submit -- the extension never auto-submits.',
-    version: '0.3.0',
+    // Single source of truth: bump it in package.json, not here.
+    version,
     permissions: [
       'storage', // profile + settings
       'sidePanel', // the review surface
@@ -38,6 +40,11 @@ export default defineConfig({
     // any time. Keeps the install-time prompt tight while still letting power users run
     // the passive observer on arbitrary career sites.
     optional_host_permissions: ['https://*/*'],
+    // Identical to Chrome's MV3 default. Declared anyway so a WXT/Vite upgrade cannot
+    // loosen it silently; scripts/check-manifest.mjs fails the build if it drifts.
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'self'",
+    },
     action: { default_title: 'OneClick Apply' },
     commands: {
       'fill-page': {

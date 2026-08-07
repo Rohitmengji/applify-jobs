@@ -1,14 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Profile } from '@/core/profile.schema';
-import { clearLearned, countLearned } from '@/core/storage/learnStore';
-import {
-  getCreditConfig,
-  getCreditUsage,
-  getRemainingCredits,
-  setUserKeyActive,
-} from '@/core/storage/credits';
-import { getUserId } from '@/core/storage/credits';
-import { recordUserKey } from '@/core/storage/adminConfig';
+import { clearLearned, countLearned, pruneRedundantLearned } from '@/core/storage/learnStore';
+import { getProfile } from '@/core/storage/profileStore';
+import { wipeAllData } from '@/core/storage/wipe';
+import { sendTypedToBackground } from '@/core/messages';
 import { Section, Field, TextInput, Toggle, Button, type SectionProps } from '../components/ui';
 
 export function SettingsSection({ draft, setDraft }: SectionProps) {
@@ -37,18 +32,6 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
   const saveKey = (k: string) => {
     setApiKey(k);
     void chrome.storage.local.set({ llmApiKey: k });
-    // Track user key status for credit system + admin visibility
-    const hasKey = k.trim().length > 0;
-    void setUserKeyActive(hasKey);
-    if (hasKey) {
-      const detectedProvider = k.startsWith('sk-ant-')
-        ? 'anthropic'
-        : k.startsWith('AIza')
-          ? 'google'
-          : 'openai';
-      const last4 = k.slice(-4);
-      void getUserId().then((uid) => recordUserKey(uid, detectedProvider, last4));
-    }
   };
   const saveBase = (b: string) => {
     setBaseUrl(b);
@@ -109,16 +92,68 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     void countLearned().then(setLearnedCount);
   }, []);
 
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    provider: string;
+    model: string;
+    error?: string;
+  } | null>(null);
+  const runTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await sendTypedToBackground({ type: 'LLM_TEST' });
+      setTestResult(res);
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        provider: '(unreachable)',
+        model: '(unreachable)',
+        error: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   // Credit system
-  const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
-  const [creditLimit, setCreditLimit] = useState(0);
-  const [creditsUsed, setCreditsUsed] = useState(0);
+  const [pruneResult, setPruneResult] = useState<string | null>(null);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
+
+  // One-time cleanup for anyone who was on the removed shared-key/credit system. The
+  // shared key is deleted rather than adopted into the user's own field: it was never
+  // theirs to keep, and silently inheriting someone else's billing would be worse than
+  // asking for a key.
+  const [sharedKeyRemoved, setSharedKeyRemoved] = useState(false);
   useEffect(() => {
-    void getRemainingCredits().then(setCreditsRemaining);
-    void getCreditConfig().then((c) => setCreditLimit(c.monthlyLimit));
-    void getCreditUsage().then((u) => setCreditsUsed(u.used));
+    void chrome.storage.local.get(['adminConfig', 'creditConfig']).then(async (r) => {
+      if (!r.adminConfig && !r.creditConfig) return;
+      const hadSharedKey = Boolean((r.adminConfig as { sharedApiKey?: string })?.sharedApiKey);
+      await chrome.storage.local.remove([
+        'adminConfig',
+        'adminPasswordHash',
+        'adminLockoutState',
+        'creditConfig',
+        'creditUsage',
+        'userId',
+      ]);
+      if (hadSharedKey) setSharedKeyRemoved(true);
+    });
   }, []);
+
+  // Wholesale delete — two-step, because it is the one action here with no recovery path.
+  const [wiping, setWiping] = useState(false);
+  const [wipeConfirm, setWipeConfirm] = useState('');
+  const downloadBackup = () => {
+    const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'oneclick-apply-profile.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Optional broad host permission — lets the passive observer run on ANY career site
   // (not just the enumerated ATS list). Requested at runtime, revocable at any time.
@@ -142,6 +177,11 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
 
   return (
     <Section title="Settings" description="Engine behavior and optional AI assist.">
+      <p className="text-xs text-slate-500">
+        The toggles and threshold below are part of your profile — click <b>Save profile</b> at the
+        bottom to keep them. AI provider details and the site-access toggle save the moment you
+        change them.
+      </p>
       <Toggle
         checked={s.llmEnabled}
         onChange={(v) => setS({ llmEnabled: v })}
@@ -173,6 +213,16 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         Stored only in this browser (chrome.storage.local). Leave the key blank to use a proxy URL
         that holds the key server-side.
       </p>
+      {sharedKeyRemoved && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-700/60 bg-amber-950/30 p-3 text-xs text-amber-200"
+        >
+          AI features now use your own provider key. The shared key this extension used to ship with
+          has been removed, along with the monthly credit allowance — add a key below to keep using
+          AI assist. Everything else works exactly as before.
+        </div>
+      )}
       <Field label="Provider">
         <select
           value={provider}
@@ -218,48 +268,30 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         <TextInput value={modelCheap} onChange={saveModelCheap} placeholder={pd.cheap} />
       </Field>
 
-      {/* --- AI Credits Section --- */}
-      <h3 className="pt-4 text-sm font-semibold text-slate-300">AI Credits</h3>
-      {creditsRemaining !== null && creditsRemaining !== Infinity && (
-        <div className="rounded-lg border border-slate-600 bg-slate-800 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-400">Monthly credits</span>
-            <span className="text-sm font-medium text-white">
-              {creditsUsed} / {creditLimit} used
-            </span>
+      {/* Deterministic answer to "why did nothing happen?" — runs the real request path. */}
+      <div className="space-y-2">
+        <Button onClick={runTest} disabled={testing}>
+          {testing ? 'Testing…' : 'Test AI connection'}
+        </Button>
+        {testResult && (
+          <div
+            role="status"
+            className={`rounded-lg border p-3 text-xs ${
+              testResult.ok
+                ? 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300'
+                : 'border-red-600/50 bg-red-950/40 text-red-300'
+            }`}
+          >
+            <div className="font-semibold">
+              {testResult.ok ? '✓ AI is working' : '✕ AI call failed'}
+            </div>
+            <div className="mt-1 text-slate-400">
+              provider: {testResult.provider} · model: {testResult.model}
+            </div>
+            {testResult.error && <div className="mt-1">{testResult.error}</div>}
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
-            <div
-              className={`h-full rounded-full transition-all ${
-                creditsUsed / creditLimit > 0.9
-                  ? 'bg-red-500'
-                  : creditsUsed / creditLimit > 0.7
-                    ? 'bg-amber-500'
-                    : 'bg-green-500'
-              }`}
-              style={{ width: `${Math.min(100, (creditsUsed / creditLimit) * 100)}%` }}
-            />
-          </div>
-          <p className="text-xs text-slate-500">
-            {creditsRemaining > 0
-              ? `${creditsRemaining} credits remaining this month. Resets on the 1st.`
-              : 'Credits exhausted! Add your own API key below to continue using AI features.'}
-          </p>
-          {creditsRemaining === 0 && !apiKey && (
-            <button
-              onClick={() => setShowKeyGuide(true)}
-              className="mt-2 w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500"
-            >
-              How to get your own API key →
-            </button>
-          )}
-        </div>
-      )}
-      {creditsRemaining === Infinity && apiKey && (
-        <p className="text-xs text-green-400">
-          ✓ Using your own API key — shared credits are not consumed.
-        </p>
-      )}
+        )}
+      </div>
 
       {/* API Key Guide (inline) */}
       {showKeyGuide && (
@@ -375,14 +407,88 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
       <div className="flex items-center gap-3">
         <span className="text-sm text-slate-400">{learnedCount} fields remembered</span>
         <Button
+          onClick={async () => {
+            const { removed, kept } = await pruneRedundantLearned(await getProfile());
+            setLearnedCount(await countLearned());
+            setPruneResult(
+              removed === 0
+                ? 'Nothing to clean up — every remembered answer adds something.'
+                : `Removed ${removed} redundant ${removed === 1 ? 'entry' : 'entries'}; kept ${kept}.`,
+            );
+          }}
+        >
+          Clean up redundant answers
+        </Button>
+        <Button
           variant="danger"
           onClick={async () => {
             await clearLearned();
             setLearnedCount(0);
+            setPruneResult(null);
           }}
         >
           Forget learned fields
         </Button>
+      </div>
+      <p className="text-xs text-slate-500">
+        Cleaning up removes only entries that repeat an answer your profile already gives — they
+        change nothing except marking the field as “learned”, which hides it from review. Answers
+        you typed and anything that differs from your profile are kept.
+      </p>
+      {pruneResult && <p className="text-xs text-teal-400">{pruneResult}</p>}
+
+      <h3 className="pt-6 text-sm font-semibold text-red-400">Danger zone</h3>
+      <div className="rounded-lg border border-red-900/60 bg-red-950/20 p-3 space-y-3">
+        <p className="text-xs text-slate-400">
+          Deletes everything stored on this device: your profile and every variant, résumés and
+          cover letters, remembered answers, saved answers, application history, activity and usage
+          logs, bug reports, and your AI key. It cannot be undone, and there is no copy anywhere
+          else — nothing is synced to a server.
+        </p>
+        <Button onClick={downloadBackup}>Download a backup first</Button>
+        {!wiping ? (
+          <div>
+            <Button variant="danger" onClick={() => setWiping(true)}>
+              Delete all my data…
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <label htmlFor="oca-wipe-confirm" className="block text-xs text-slate-300">
+              Type <code className="rounded bg-slate-800 px-1">DELETE</code> to confirm.
+            </label>
+            <input
+              id="oca-wipe-confirm"
+              value={wipeConfirm}
+              onChange={(e) => setWipeConfirm(e.target.value)}
+              autoComplete="off"
+              className="w-48 rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="danger"
+                disabled={wipeConfirm !== 'DELETE'}
+                onClick={async () => {
+                  await wipeAllData();
+                  // Everything this page is holding is now gone; reload so the user lands
+                  // on genuine first-run state rather than a stale in-memory draft.
+                  location.reload();
+                }}
+              >
+                Delete everything
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setWiping(false);
+                  setWipeConfirm('');
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </Section>
   );

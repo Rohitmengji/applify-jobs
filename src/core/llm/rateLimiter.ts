@@ -38,10 +38,38 @@ export class RateLimiter {
     const oldest = this.timestamps[0];
     return Math.max(0, this.windowMs - (Date.now() - oldest));
   }
+
+  /** Current in-window timestamps, for persisting across a worker restart. */
+  snapshot(): number[] {
+    const now = Date.now();
+    this.timestamps = this.timestamps.filter((t) => now - t < this.windowMs);
+    return [...this.timestamps];
+  }
+
+  hydrate(stamps: number[]): void {
+    const now = Date.now();
+    this.timestamps = stamps.filter((t) => now - t < this.windowMs);
+  }
 }
 
 // Singleton for the background worker's LLM calls
 export const llmLimiter = new RateLimiter();
+
+// The window above lives in service-worker memory, so MV3's 30s idle kill resets it. That
+// is tolerable — the limiter guards the user's own key, and waiting 30s to reset a 60s
+// window is not an abuse path — but rehydrating it costs two lines and makes the limit mean
+// what it says.
+const WINDOW_KEY = 'llmCallWindow';
+
+export async function restoreLimiterWindow(): Promise<void> {
+  const raw = await chrome.storage.session.get(WINDOW_KEY);
+  const stamps = (raw[WINDOW_KEY] as number[] | undefined) ?? [];
+  llmLimiter.hydrate(stamps);
+}
+
+export async function persistLimiterWindow(): Promise<void> {
+  await chrome.storage.session.set({ [WINDOW_KEY]: llmLimiter.snapshot() });
+}
 
 // --- Daily call budget (persists across service worker restarts via chrome.storage.session) ---
 // MV3 kills the service worker after 30s of inactivity, resetting the in-memory limiter.

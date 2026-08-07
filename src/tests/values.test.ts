@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { valueForKey } from '@/core/engine/values';
+import { valueForKey, totalExperienceYears } from '@/core/engine/values';
 import { ProfileSchema, type Profile, type ProfileKey } from '@/core/profile.schema';
 import type { DetectedField, FieldKind } from '@/core/types';
 
@@ -44,6 +44,41 @@ function fld(mappedKey: ProfileKey, kind: FieldKind = 'text', name = ''): Detect
     filled: false,
   };
 }
+
+describe('totalExperienceYears', () => {
+  const now = new Date('2026-07-15');
+  const exp = (startDate?: string, endDate?: string, current = false) => ({
+    id: crypto.randomUUID(),
+    title: 'Engineer',
+    company: 'Acme',
+    startDate,
+    endDate,
+    current,
+    description: '',
+  });
+  const withExp = (rows: ReturnType<typeof exp>[]) =>
+    ProfileSchema.parse({ ...profile, experience: rows });
+
+  it('sums actual months worked instead of subtracting calendar years', () => {
+    // Old behaviour: 2026 - 2024 = "2 years" for someone 7 months into their first job.
+    expect(totalExperienceYears(withExp([exp('2024-12', undefined, true)]), now)).toBe(1.6);
+  });
+
+  it('excludes career gaps', () => {
+    const p = withExp([exp('2016-01', '2018-01'), exp('2022-01', '2024-01')]);
+    expect(totalExperienceYears(p, now)).toBe(4); // not 8
+  });
+
+  it('does not double-count concurrent roles', () => {
+    const p = withExp([exp('2020-01', '2024-01'), exp('2021-01', '2023-01')]);
+    expect(totalExperienceYears(p, now)).toBe(4); // not 6
+  });
+
+  it('returns null when no row has a usable start date', () => {
+    expect(totalExperienceYears(withExp([exp(undefined, '2024-01')]), now)).toBeNull();
+    expect(totalExperienceYears(profile, now)).toBeNull();
+  });
+});
 
 describe('valueForKey', () => {
   it('reads a simple path', () => {

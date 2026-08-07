@@ -1,0 +1,39 @@
+&lt;!--
+  Naukri application form. Indian job boards label by phrase rather than attribute, use
+  CTC for salary, and ask notice period as a free-text question — so this adapter maps by
+  label text, and the fixture is built around that.
+--&gt;
+<html lang="en">
+  <body>
+    <form id="naukri-apply">
+      <label for="n1">Full Name</label>
+      <input type="text" id="n1" />
+
+      <label for="n2">E-mail Address</label>
+      <input type="text" id="n2" />
+
+      <label for="n3">Mobile</label>
+      <input type="text" id="n3" />
+
+      <label for="n4">Current CTC</label>
+      <input type="text" id="n4" />
+
+      <label for="n5">Expected CTC</label>
+      <input type="text" id="n5" />
+
+      <label for="n6">Notice Period</label>
+      <input type="text" id="n6" />
+
+      <label for="n7">Total Experience</label>
+      <input type="text" id="n7" />
+
+      <label for="n8">LinkedIn</label>
+      <input type="text" id="n8" />
+
+      <input type="file" id="n9" aria-label="Upload Resume" />
+
+      <button type="button" id="next">Next</button>
+      <button type="submit" id="submit">Submit</button>
+    </form>
+  </body>
+</html>

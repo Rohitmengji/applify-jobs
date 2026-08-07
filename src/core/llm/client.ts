@@ -5,11 +5,15 @@ import {
   resumeExtractSystemPrompt,
   PROFILE_KEYS,
 } from './prompts';
-import { llmLimiter, checkDailyBudget, recordDailyCall } from './rateLimiter';
+import {
+  llmLimiter,
+  checkDailyBudget,
+  recordDailyCall,
+  restoreLimiterWindow,
+  persistLimiterWindow,
+} from './rateLimiter';
 import { getCachedMappings, setCachedMappings, deduplicateBatch } from './cache';
 import { recordLlmCall } from '../storage/llmUsage';
-import { consumeCredit, hasCreditsRemaining, getUserId } from '../storage/credits';
-import { recordUserUsage } from '../storage/adminConfig';
 
 // IMPLEMENTATION.md §19 — called ONLY from the background worker, so API keys never
 // enter a web page. Supports OpenAI, Anthropic, Google Gemini, and local Ollama
@@ -109,27 +113,35 @@ async function getConfig(): Promise<{
 
 const LLM_TIMEOUT_MS = 30_000;
 
+// Turn a provider's HTTP failure into something the user can act on. The raw body is kept
+// (truncated) because provider-specific detail is often the only clue.
+async function httpError(res: Response, model: string): Promise<Error> {
+  const body = (await res.text().catch(() => '')).slice(0, 300);
+  if (res.status === 401 || res.status === 403)
+    return new Error('AI key rejected (401) — check the API key in Settings.');
+  if (res.status === 404)
+    return new Error(`Model "${model}" not found (404) — fix the model override in Settings.`);
+  if (res.status === 429)
+    return new Error('Provider rate limit / quota reached (429) — wait a moment or check billing.');
+  return new Error(`AI request failed (${res.status})${body ? `: ${body}` : ''}`);
+}
+
 async function callLLM(
   system: string,
   user: string,
   maxTokens = 1024,
   tier: ModelTier = 'default',
 ): Promise<string> {
+  await restoreLimiterWindow();
   if (!llmLimiter.tryAcquire()) {
     const retry = Math.ceil(llmLimiter.retryAfterMs() / 1000);
     throw new Error(`Rate limited — too many AI calls. Try again in ${retry}s.`);
   }
+  void persistLimiterWindow();
   if (!(await checkDailyBudget())) {
     throw new Error('Daily AI call budget reached. Restart your browser to reset.');
   }
   const { key, base, provider, models } = await getConfig();
-  // Credit system: check if user has credits remaining (or their own key).
-  // Ollama runs locally and costs nothing — skip the credit meter entirely.
-  if (provider !== 'ollama' && !(await hasCreditsRemaining())) {
-    throw new Error(
-      "Monthly AI credits exhausted. Add your own API key in Settings to continue, or wait for next month's reset.",
-    );
-  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
 
@@ -153,7 +165,7 @@ async function callLLM(
           ],
         }),
       });
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       return data.choices?.[0]?.message?.content ?? '';
     }
@@ -174,7 +186,7 @@ async function callLLM(
           messages: [{ role: 'user', content: user }],
         }),
       });
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       return (data.content ?? [])
         .filter((b: { type: string }) => b.type === 'text')
@@ -183,13 +195,14 @@ async function callLLM(
     }
 
     if (provider === 'google') {
-      // Gemini v1beta generateContent — key travels in the query string per Google convention.
+      // Key goes in x-goog-api-key, never `?key=` — a query credential leaks into proxy
+      // and server access logs, which headers do not.
       const res = await fetch(
-        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             systemInstruction: { role: 'system', parts: [{ text: system }] },
             contents: [{ role: 'user', parts: [{ text: user }] }],
@@ -197,7 +210,7 @@ async function callLLM(
           }),
         },
       );
-      if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+      if (!res.ok) throw await httpError(res, model);
       const data = await res.json();
       const parts = data?.candidates?.[0]?.content?.parts ?? [];
       return parts
@@ -221,14 +234,12 @@ async function callLLM(
         ],
       }),
     });
-    if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text().catch(() => '')}`);
+    if (!res.ok) throw await httpError(res, model);
     const data = await res.json();
     return data?.message?.content ?? '';
   } finally {
     clearTimeout(timer);
     void recordDailyCall();
-    // Local Ollama calls are free — don't burn a paid credit for them.
-    if (provider !== 'ollama') void consumeCredit();
   }
 }
 
@@ -283,11 +294,11 @@ export async function mapFieldsWithLLM(
     }
 
     // Persist new results to cache for future calls
+    // Cache write is an optimisation; a failed write costs one extra call next time.
     await setCachedMappings(misses, results).catch(() => {});
 
     // Track usage: estimate ~150 tokens per field in the batch
     void recordLlmCall('mapping', unique.length * 150, false);
-    void getUserId().then((uid) => recordUserUsage(uid, 'mapping'));
 
     return results;
   } catch {
@@ -302,7 +313,6 @@ export async function extractResumeWithLLM(text: string): Promise<unknown> {
   const out = await callLLM(resumeExtractSystemPrompt(), text, 4096);
   // Estimate tokens: system prompt ~200 + input text chars/4 + output ~1000
   void recordLlmCall('extract', Math.round(200 + text.length / 4 + 1000), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'extract'));
   const clean = out.replace(/```json|```/g, '').trim();
   try {
     return JSON.parse(clean);
@@ -335,8 +345,29 @@ export async function draftAnswerWithLLM(question: string, profile: Profile): Pr
   const answer = await callLLM(draftSystemPrompt(), userMsg);
   // Estimate: system ~100 + question + profile context + answer ~200
   void recordLlmCall('draft', Math.round(100 + userMsg.length / 4 + 200), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'draft'));
   return answer;
+}
+
+/** One-shot connectivity check: exercises the real request path and reports what happened. */
+export async function testLLM(): Promise<{
+  ok: boolean;
+  provider: string;
+  model: string;
+  error?: string;
+}> {
+  let provider = '(unknown)';
+  let model = '(unknown)';
+  try {
+    const cfg = await getConfig();
+    provider = cfg.provider;
+    model = cfg.models.default;
+    const reply = await callLLM('Reply with the single word: OK', 'ping', 16);
+    return reply.trim()
+      ? { ok: true, provider, model }
+      : { ok: false, provider, model, error: 'The provider returned an empty response.' };
+  } catch (e) {
+    return { ok: false, provider, model, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 // Tailor the candidate's résumé to a specific job. Returns the raw parsed JSON (or null);
@@ -380,7 +411,6 @@ export async function tailorResumeWithLLM(
   const out = await callLLM(resumeTailorSystemPrompt(), user, 3000);
   // Estimate: system ~300 + user prompt + output ~2000
   void recordLlmCall('tailor', Math.round(300 + user.length / 4 + 2000), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'tailor'));
   const clean = out.replace(/```json|```/g, '').trim();
   try {
     return JSON.parse(clean);
@@ -417,6 +447,5 @@ export async function generateCoverLetter(
   const result = await callLLM(coverLetterSystemPrompt(), userMsg, 1500);
   // Estimate: system ~200 + user + output ~1200
   void recordLlmCall('coverLetter', Math.round(200 + userMsg.length / 4 + 1200), false);
-  void getUserId().then((uid) => recordUserUsage(uid, 'coverLetter'));
   return result;
 }

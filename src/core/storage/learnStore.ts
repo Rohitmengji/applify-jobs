@@ -1,6 +1,9 @@
+import { readPreserving, stamp } from './versioned';
 import type { LearnedMap } from '../engine/learn';
-import { scopeKey, GLOBAL_SCOPE } from '../engine/learn';
-import type { ProfileKey } from '../profile.schema';
+import { scopeKey, GLOBAL_SCOPE, fieldFromScopeKey } from '../engine/learn';
+import { valueForKey } from '../engine/values';
+import { normLabel as norm } from '../engine/util';
+import type { Profile, ProfileKey } from '../profile.schema';
 
 // IMPLEMENTATION.md "Learning Engine" — persistence for learned field mappings, in
 // chrome.storage.local (local-only, like the profile). The pure logic is in engine/learn.ts.
@@ -8,11 +11,20 @@ import type { ProfileKey } from '../profile.schema';
 // same question can carry an ATS-specific answer while still being reusable elsewhere.
 
 const KEY = 'learnedFields';
+const VERSION = 1;
 const MAX_ENTRIES = 4000; // ~2 keys/answer (global + per-ATS) → ~2000 learned answers
 
 export async function getLearned(): Promise<LearnedMap> {
   const raw = await chrome.storage.local.get(KEY);
-  return (raw[KEY] as LearnedMap | undefined) ?? {};
+  // Never reset on an unrecognised version: these are answers the user typed by hand and
+  // would have to earn back one form at a time.
+  return readPreserving(raw[KEY], VERSION, {} as LearnedMap, (legacy) =>
+    legacy && typeof legacy === 'object' ? (legacy as LearnedMap) : {},
+  );
+}
+
+async function setLearned(map: LearnedMap): Promise<void> {
+  await chrome.storage.local.set({ [KEY]: stamp(VERSION, map) });
 }
 
 // Bound growth: when over cap, evict the stalest (least-recently-updated, then least-used).
@@ -32,6 +44,7 @@ let writeChain: Promise<void> = Promise.resolve();
 export async function recordLearned(
   entries: { fingerprint: string; key: ProfileKey | null; value: string }[],
   adapterId: string | null = null,
+  origin: 'user' | 'engine' = 'user',
 ): Promise<void> {
   if (entries.length === 0) return;
   const run = writeChain.then(async () => {
@@ -39,14 +52,16 @@ export async function recordLearned(
     const now = Date.now();
     const write = (k: string, key: ProfileKey | null, value: string) => {
       const prev = map[k];
-      map[k] = { key, value, uses: (prev?.uses ?? 0) + 1, updatedAt: now };
+      // A user answer outranks an engine one; never let a bulk fill downgrade a real answer.
+      const keptOrigin = prev?.origin === 'user' ? 'user' : origin;
+      map[k] = { key, value, uses: (prev?.uses ?? 0) + 1, updatedAt: now, origin: keptOrigin };
     };
     for (const { fingerprint, key, value } of entries) {
       if (adapterId) write(scopeKey(adapterId, fingerprint), key, value); // per-ATS
       write(scopeKey(null, fingerprint), key, value); // global fallback
     }
     capMap(map);
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
   writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
@@ -54,6 +69,81 @@ export async function recordLearned(
 
 export async function clearLearned(): Promise<void> {
   await chrome.storage.local.remove(KEY);
+}
+
+/**
+ * Does this entry only restate what the profile already answers?
+ *
+ * Such an entry changes no fill outcome — `applyLearned` and `valueForKey` produce the same
+ * string either way — but it stamps the field `source: 'learned'`, which the review UI trusts
+ * and skips. A literal answer (`key === null`) is never redundant: nothing in the profile
+ * reproduces it.
+ */
+export function isRedundantLearned(
+  scopeKey: string,
+  entry: { key: ProfileKey | null; value: string },
+  profile: Profile,
+): boolean {
+  if (!entry.key) return false;
+  const field = fieldFromScopeKey(scopeKey);
+  if (!field) return false;
+  const resolved = valueForKey(profile, entry.key, field);
+  return resolved != null && norm(resolved) === norm(entry.value);
+}
+
+/**
+ * Drop learned entries that only restate what the profile already answers.
+ *
+ * Every bulk fill used to write one of these, so the store filled up with entries whose
+ * `key` re-resolves to exactly the value stored beside it. Removing them is lossless by
+ * construction: anything the user typed, any answer that differs from the profile, and any
+ * free-text literal is kept.
+ */
+export async function pruneRedundantLearned(
+  profile: Profile,
+): Promise<{ removed: number; kept: number }> {
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    let removed = 0;
+    for (const [k, entry] of Object.entries(map)) {
+      if (entry.origin === 'user') continue;
+      if (!isRedundantLearned(k, entry, profile)) continue;
+      delete map[k];
+      removed++;
+    }
+    if (removed) await setLearned(map);
+    return { removed, kept: Object.keys(map).length };
+  });
+  writeChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+/**
+ * Delete many entries in one write. The viewer's bulk "forget" runs over a filtered set that
+ * can be thousands of keys; one write per key would be thousands of storage round trips.
+ */
+export async function deleteLearnedEntries(scopeKeys: string[]): Promise<number> {
+  if (scopeKeys.length === 0) return 0;
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    let removed = 0;
+    for (const k of scopeKeys) {
+      if (k in map) {
+        delete map[k];
+        removed++;
+      }
+    }
+    if (removed) await setLearned(map);
+    return removed;
+  });
+  writeChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
 }
 
 /**
@@ -65,9 +155,9 @@ export async function deleteLearnedEntry(scopeKey: string): Promise<void> {
     const map = await getLearned();
     if (!(scopeKey in map)) return;
     delete map[scopeKey];
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
-  writeChain = run.catch(() => {});
+  writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
 }
 
@@ -81,9 +171,9 @@ export async function updateLearnedValue(scopeKey: string, value: string): Promi
     const prev = map[scopeKey];
     if (!prev) return;
     map[scopeKey] = { ...prev, value, updatedAt: Date.now() };
-    await chrome.storage.local.set({ [KEY]: map });
+    await setLearned(map);
   });
-  writeChain = run.catch(() => {});
+  writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;
 }
 
@@ -107,7 +197,7 @@ export async function importLearned(incoming: LearnedMap): Promise<number> {
     }
   }
   capMap(existing);
-  await chrome.storage.local.set({ [KEY]: existing });
+  await setLearned(existing);
   return imported;
 }
 
