@@ -15,7 +15,10 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    headless: false, // MV3 extensions require a headed context
+    // Chrome's new headless mode loads MV3 extensions, so runs stay out of your way.
+    // HEADED=1 to watch one. The launch flag that actually counts is in fixtures.ts,
+    // which builds the persistent context itself.
+    headless: process.env.HEADED !== '1',
     trace: 'retain-on-failure',
   },
 });
