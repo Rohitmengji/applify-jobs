@@ -547,7 +547,9 @@ Do not let these block submission.
 
 ### T-18 · Decompose `sidepanel/App.tsx`
 
-**Priority:** P1 · **Size:** L · **Gap:** A1
+**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** 🟡 1 of 5 — `useTailoredResume`
+extracted and `zustand` removed. `useFillSession`, `useWizard`, `useFieldReview` and
+`useLlmDrafting` remain; App.tsx is 1,835 lines against a 400-line target.
 
 **Files:** `src/entrypoints/sidepanel/App.tsx` (1,797 lines, ~25 `useState` hooks)
 
@@ -603,7 +605,8 @@ sneaks back in.
 
 ### T-21 · Redesign the Training tab
 
-**Priority:** P1 · **Size:** M · **Gap:** U4
+**Priority:** P1 · **Size:** M · **Gap:** U4 · **Status:** ✅ done — render capped at 200 rather
+than virtualised; see the commit for why
 
 **Files:** `src/entrypoints/options/sections/TrainingSection.tsx`
 

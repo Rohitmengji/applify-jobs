@@ -38,6 +38,8 @@ place.
 - Every store now stamps a schema version. Logs, stats and caches reset on an unrecognised
   version; learned answers and profile variants migrate instead, since the user cannot
   regenerate them.
+- The learned-answers list is a real sortable table with a per-site filter, rather than a
+  div list a screen reader could not navigate.
 - One typed messaging path. The untyped `sendToContent` / `sendToBackground` helpers and the
   three raw `chrome.runtime.sendMessage` callers that had appeared alongside them are gone.
 - The E2E suite is now a required CI check rather than nightly and non-blocking.
@@ -67,6 +69,7 @@ place.
 
 ### Removed
 
+- `zustand`, a dependency since the scaffold that was never imported.
 - Fourteen adapters whose only behaviour was a `name` attribute lookup table the generic
   matcher now handles unaided (26 → 12). `check-fixtures.mjs` now fails the build if any
   remaining adapter lacks a fixture.
