@@ -961,12 +961,33 @@ interface DisplayRow {
   redundant: boolean; // the profile already produces this exact answer
 }
 
+type SortColumn = 'label' | 'value' | 'site' | 'used' | 'updated';
+
+const COLUMNS: { id: SortColumn; label: string; className?: string }[] = [
+  { id: 'label', label: 'Question' },
+  { id: 'value', label: 'Answer' },
+  { id: 'site', label: 'Site' },
+  { id: 'used', label: 'Used', className: 'text-right' },
+  { id: 'updated', label: 'Updated', className: 'text-right' },
+];
+
+// The store caps at 4000 entries and every row here is a real DOM subtree, so rendering
+// the lot janks the tab. Rather than pulling in a virtualiser for a list nobody scrolls to
+// the bottom of, cap what is drawn and say so — search and the filters are how you find a
+// specific answer, and "forget all shown" still operates on the whole filtered set.
+const RENDER_CAP = 200;
+
 function LearnedEntriesViewer() {
   const [rows, setRows] = useState<DisplayRow[] | null>(null);
   const [filter, setFilter] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'ats'>('all');
   const [originFilter, setOriginFilter] = useState<'all' | 'user' | 'engine'>('all');
   const [onlyRedundant, setOnlyRedundant] = useState(false);
+  const [siteFilter, setSiteFilter] = useState('all');
+  const [sort, setSort] = useState<{ col: SortColumn; desc: boolean }>({
+    col: 'updated',
+    desc: true,
+  });
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -1006,9 +1027,12 @@ function LearnedEntriesViewer() {
 
   if (rows === null) return null;
 
+  const sites = [...new Set(rows.map((r) => r.adapterId))].sort();
+
   const filtered = rows.filter((r) => {
     if (scopeFilter === 'global' && r.adapterId !== GLOBAL_SCOPE) return false;
     if (scopeFilter === 'ats' && r.adapterId === GLOBAL_SCOPE) return false;
+    if (siteFilter !== 'all' && r.adapterId !== siteFilter) return false;
     // Legacy entries predate the origin field; they count as auto-captured, since the
     // side panel has always tagged its own writes.
     if (originFilter === 'user' && r.entry.origin !== 'user') return false;
@@ -1022,6 +1046,26 @@ function LearnedEntriesViewer() {
       r.adapterId.toLowerCase().includes(q)
     );
   });
+
+  const sorted = [...filtered].sort((a, b) => {
+    const dir = sort.desc ? -1 : 1;
+    switch (sort.col) {
+      case 'label':
+        return a.label.localeCompare(b.label) * dir;
+      case 'value':
+        return a.entry.value.localeCompare(b.entry.value) * dir;
+      case 'site':
+        return a.adapterId.localeCompare(b.adapterId) * dir;
+      case 'used':
+        return (a.entry.uses - b.entry.uses) * dir;
+      default:
+        return (a.entry.updatedAt - b.entry.updatedAt) * dir;
+    }
+  });
+  const shown = sorted.slice(0, RENDER_CAP);
+
+  const toggleSort = (col: SortColumn) =>
+    setSort((s) => ({ col, desc: s.col === col ? !s.desc : true }));
 
   const narrowed = filtered.length < rows.length;
   const redundantCount = rows.filter((r) => r.redundant).length;
@@ -1088,6 +1132,21 @@ function LearnedEntriesViewer() {
           <option value="user">You typed it</option>
           <option value="engine">Auto-captured</option>
         </select>
+        {sites.length > 1 && (
+          <select
+            value={siteFilter}
+            onChange={(e) => setSiteFilter(e.target.value)}
+            aria-label="Filter by site"
+            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
+          >
+            <option value="all">Any site</option>
+            {sites.map((s) => (
+              <option key={s} value={s}>
+                {s === GLOBAL_SCOPE ? 'any site (global)' : s}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {redundantCount > 0 && (
@@ -1112,107 +1171,151 @@ function LearnedEntriesViewer() {
         </button>
       )}
 
-      {filtered.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="py-3 text-center text-[11px] text-slate-500">
           {rows.length === 0
             ? 'No learned answers yet. Type into any field in the side panel — your answer is captured on blur.'
             : 'No entries match this filter.'}
         </p>
       ) : (
-        <ul className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
-          {filtered.map((r) => (
-            <li
-              key={r.scopeKey}
-              className="rounded border border-slate-700 bg-slate-800/40 px-2.5 py-1.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[11px] font-medium text-slate-200">
-                    {r.label || '(no label)'}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
-                    <span className="rounded bg-slate-700 px-1.5 py-0.5">{r.kind}</span>
-                    <span className="rounded bg-slate-700 px-1.5 py-0.5">
-                      {r.adapterId === GLOBAL_SCOPE ? 'any site' : r.adapterId}
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 ${
-                        r.entry.origin === 'user'
-                          ? 'bg-amber-900/50 text-amber-300'
-                          : 'bg-slate-700 text-slate-400'
-                      }`}
+        <div className="max-h-96 overflow-y-auto pr-1">
+          <table className="w-full border-collapse text-left">
+            <caption className="sr-only">
+              Learned answers, {sorted.length} of {rows.length} shown. Column headers sort.
+            </caption>
+            <thead className="sticky top-0 bg-slate-900">
+              <tr>
+                {COLUMNS.map((c) => (
+                  <th
+                    key={c.id}
+                    scope="col"
+                    aria-sort={
+                      sort.col === c.id ? (sort.desc ? 'descending' : 'ascending') : 'none'
+                    }
+                    className={`border-b border-slate-700 py-1 text-[10px] font-medium text-slate-400 ${c.className ?? ''}`}
+                  >
+                    <button
+                      onClick={() => toggleSort(c.id)}
+                      className="hover:text-slate-200"
+                      aria-label={`Sort by ${c.label}`}
                     >
-                      {r.entry.origin === 'user' ? 'you typed it' : 'auto-captured'}
+                      {c.label}
+                      {sort.col === c.id && <span aria-hidden> {sort.desc ? '↓' : '↑'}</span>}
+                    </button>
+                  </th>
+                ))}
+                <th scope="col" className="border-b border-slate-700">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.scopeKey} className="border-b border-slate-800 align-top">
+                  <th scope="row" className="py-1.5 pr-2 font-normal">
+                    <span className="block text-[11px] font-medium text-slate-200">
+                      {r.label || '(no label)'}
                     </span>
-                    {r.redundant && (
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
+                      <span className="rounded bg-slate-700 px-1 py-0.5">{r.kind}</span>
                       <span
-                        className="rounded bg-slate-700 px-1.5 py-0.5"
-                        title="Your profile already produces this exact answer, so forgetting it changes nothing."
+                        className={`rounded px-1 py-0.5 ${
+                          r.entry.origin === 'user'
+                            ? 'bg-amber-900/50 text-amber-300'
+                            : 'bg-slate-700 text-slate-400'
+                        }`}
                       >
-                        already in your profile
+                        {r.entry.origin === 'user' ? 'you typed it' : 'auto-captured'}
                       </span>
-                    )}
-                    {r.entry.uses > 1 && <span>used {r.entry.uses}×</span>}
-                    <span>· {new Date(r.entry.updatedAt).toLocaleDateString()}</span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <button
-                    onClick={() => {
-                      setEditing(r.scopeKey);
-                      setEditValue(r.entry.value);
-                    }}
-                    className="text-[10px] text-indigo-400 hover:underline"
-                    aria-label={`Edit answer for ${r.label}`}
-                  >
-                    edit
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await deleteLearnedEntry(r.scopeKey);
-                      await reload();
-                    }}
-                    className="text-[10px] text-red-400 hover:underline"
-                    aria-label={`Forget answer for ${r.label}`}
-                  >
-                    forget
-                  </button>
-                </div>
-              </div>
+                      {r.redundant && (
+                        <span
+                          className="rounded bg-slate-700 px-1 py-0.5"
+                          title="Your profile already produces this exact answer, so forgetting it changes nothing."
+                        >
+                          already in your profile
+                        </span>
+                      )}
+                    </span>
+                  </th>
 
-              {editing === r.scopeKey ? (
-                <div className="mt-1.5 flex items-start gap-1">
-                  <textarea
-                    value={editValue}
-                    onChange={(e) => setEditValue(e.target.value)}
-                    rows={2}
-                    className="flex-1 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200"
-                  />
-                  <div className="flex flex-col gap-1">
+                  <td className="py-1.5 pr-2 text-[11px] text-slate-300">
+                    {editing === r.scopeKey ? (
+                      <div className="flex items-start gap-1">
+                        <textarea
+                          value={editValue}
+                          onChange={(e) => setEditValue(e.target.value)}
+                          rows={2}
+                          aria-label={`Answer for ${r.label}`}
+                          className="flex-1 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200"
+                        />
+                        <div className="flex flex-col gap-1">
+                          <button
+                            onClick={async () => {
+                              await updateLearnedValue(r.scopeKey, editValue);
+                              setEditing(null);
+                              await reload();
+                            }}
+                            className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-indigo-500"
+                          >
+                            save
+                          </button>
+                          <button
+                            onClick={() => setEditing(null)}
+                            className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-400"
+                          >
+                            cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="line-clamp-2">{r.entry.value}</span>
+                    )}
+                  </td>
+
+                  <td className="py-1.5 pr-2 text-[10px] text-slate-500">
+                    {r.adapterId === GLOBAL_SCOPE ? 'any site' : r.adapterId}
+                  </td>
+                  <td className="py-1.5 pr-2 text-right text-[10px] text-slate-500">
+                    {r.entry.uses}
+                  </td>
+                  <td className="py-1.5 pr-2 text-right text-[10px] text-slate-500">
+                    {new Date(r.entry.updatedAt).toLocaleDateString()}
+                  </td>
+
+                  <td className="py-1.5 text-right whitespace-nowrap">
+                    <button
+                      onClick={() => {
+                        setEditing(r.scopeKey);
+                        setEditValue(r.entry.value);
+                      }}
+                      className="text-[10px] text-indigo-400 hover:underline"
+                      aria-label={`Edit answer for ${r.label}`}
+                    >
+                      edit
+                    </button>
                     <button
                       onClick={async () => {
-                        await updateLearnedValue(r.scopeKey, editValue);
-                        setEditing(null);
+                        await deleteLearnedEntry(r.scopeKey);
                         await reload();
                       }}
-                      className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-indigo-500"
+                      className="ml-1.5 text-[10px] text-red-400 hover:underline"
+                      aria-label={`Forget answer for ${r.label}`}
                     >
-                      save
+                      forget
                     </button>
-                    <button
-                      onClick={() => setEditing(null)}
-                      className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-400"
-                    >
-                      cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-1 truncate text-[11px] text-slate-300">{r.entry.value}</p>
-              )}
-            </li>
-          ))}
-        </ul>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {sorted.length > RENDER_CAP && (
+            <p role="status" className="py-2 text-center text-[10px] text-slate-500">
+              Showing the first {RENDER_CAP} of {sorted.length}. Narrow the filter to see the rest —
+              “Forget all shown” still applies to all {sorted.length}.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

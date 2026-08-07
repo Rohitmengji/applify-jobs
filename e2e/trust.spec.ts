@@ -179,9 +179,9 @@ test.describe('Learned-answer triage', () => {
     await page.waitForLoadState('domcontentloaded');
     await page.getByRole('button', { name: 'Training' }).first().click();
 
-    // Every entry is listed, and each says where it came from. Scoped to the row badges so
+    // Every entry is listed, and each says where it came from. Scoped to the table rows so
     // the filter dropdown's own option labels can't satisfy the assertion.
-    const rows = page.getByRole('listitem');
+    const rows = page.getByRole('row');
     await expect(rows.getByText('you typed it', { exact: true }).first()).toBeVisible();
     await expect(rows.getByText('auto-captured', { exact: true }).first()).toBeVisible();
 

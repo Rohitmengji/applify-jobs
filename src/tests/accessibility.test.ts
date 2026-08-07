@@ -48,6 +48,18 @@ describe('accessibility guards', () => {
     expect(src).toMatch(/SHORTCUTS/);
   });
 
+  it('the learned-answers list is a real table, not a grid of divs', () => {
+    const src = read('entrypoints/options/sections/TrainingSection.tsx');
+    expect(src).toContain('<caption');
+    expect(src).toMatch(/scope="col"/);
+    // Without a row header the question is just another cell, and a screen reader reads
+    // the answer with nothing to attach it to.
+    expect(src).toMatch(/scope="row"/);
+    // Sortable headers have to say which way they are sorted, or the control is a
+    // mystery to anyone not seeing the arrow.
+    expect(src).toMatch(/aria-sort=/);
+  });
+
   // A native `disabled` button is already exposed as disabled to assistive tech, so
   // aria-disabled would be redundant here. The gap is the *visual* cue: a 50% opacity
   // shift alone is easy to miss, and is the only signal a sighted user gets.
