@@ -33,6 +33,7 @@ import {
 import { learnableEntries } from '@/core/engine/learn';
 import { computeProfileCompleteness } from '@/core/engine/completeness';
 import { useTailoredResume } from './hooks/useTailoredResume';
+import { useCoverLetter } from './hooks/useCoverLetter';
 import { findDuplicateAnswer } from '@/core/llm/answerBank';
 import { valueForKey } from '@/core/engine/values';
 import { coerceValueForField, extractNumber } from '@/core/engine/fill';
@@ -92,7 +93,6 @@ export function App() {
   const [status, setStatus] = useState<WizardStatus | null>(null);
   const [threshold, setThreshold] = useState(0.6);
   const [answerBank, setAnswerBank] = useState<SavedAnswer[]>([]);
-  const [coverLetter, setCoverLetter] = useState<string | null>(null);
   const [jobMatch, setJobMatch] = useState<JdAnalysis | null>(null);
   const [isRunning, setIsRunning] = useState(false); // a wizard run is in flight (#1)
   const [aiReady, setAiReady] = useState(false); // llmEnabled AND an API key is saved
@@ -187,6 +187,40 @@ export function App() {
   const lastFillFramesRef = useRef<Set<number> | null>(null);
   const [canUndo, setCanUndo] = useState(false);
 
+  // The hooks below are declared before `detect`, but the tab guard is defined after it
+  // because the guard calls detect. A ref breaks the cycle without making the guard
+  // identity unstable, which would re-run every callback that depends on it.
+  const guardRef = useRef<() => Promise<number | null>>(async () => null);
+  const activeTabGuardStable = useCallback(() => guardRef.current(), []);
+
+  const currentTabId = useCallback(() => tabIdRef.current, []);
+  const onResumeSaved = useCallback(
+    (doc: { id: string; label: string }) => setResumeOptions((prev) => [...prev, doc]),
+    [],
+  );
+  const {
+    tailored,
+    tailorBusy,
+    tailorResume,
+    downloadTailored,
+    attachTailored,
+    saveTailoredToResumes,
+    dismissTailored,
+  } = useTailoredResume({
+    fields,
+    activeTabGuard: activeTabGuardStable,
+    currentTabId,
+    selectedResumeId,
+    onNotice: setNotice,
+    onResumeSaved,
+  });
+
+  const { coverLetter, genCoverLetter, clearCoverLetter } = useCoverLetter({
+    activeTabGuard: activeTabGuardStable,
+    currentTabId,
+    onBusyChange: setBusy,
+  });
+
   // Ask the LLM to map fields the deterministic layers left unmapped, then resolve their
   // values from the profile (§11.4/§11.5). Returns a per-uid patch map so the caller can
   // merge functionally and never clobber a manual edit made during the round-trip (#2).
@@ -248,7 +282,7 @@ export function App() {
     setMultiStep(false);
     setDuplicate(null);
     setJobMatch(null);
-    setCoverLetter(null);
+    clearCoverLetter();
     setStatus(null);
     setIsRunning(false);
     setPendingSubmit(null);
@@ -512,7 +546,7 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, [enrichWithLLM]);
+  }, [enrichWithLLM, clearCoverLetter]);
 
   // Detect once on open. Guard against React StrictMode's double-invoke (#20).
   const didMount = useRef(false);
@@ -616,28 +650,7 @@ export function App() {
     }
     return active;
   }, [detect]);
-
-  const currentTabId = useCallback(() => tabIdRef.current, []);
-  const onResumeSaved = useCallback(
-    (doc: { id: string; label: string }) => setResumeOptions((prev) => [...prev, doc]),
-    [],
-  );
-  const {
-    tailored,
-    tailorBusy,
-    tailorResume,
-    downloadTailored,
-    attachTailored,
-    saveTailoredToResumes,
-    dismissTailored,
-  } = useTailoredResume({
-    fields,
-    activeTabGuard,
-    currentTabId,
-    selectedResumeId,
-    onNotice: setNotice,
-    onResumeSaved,
-  });
+  guardRef.current = activeTabGuard;
 
   // Generated output lives inside the collapsed tools drawer — open it so it isn't hidden.
   useEffect(() => {
@@ -1061,40 +1074,6 @@ export function App() {
   }, [activeTabGuard, detect]);
 
   // Cover letter generation
-  const genCoverLetter = useCallback(async () => {
-    setBusy(true);
-    setCoverLetter(null);
-    try {
-      const tabId = await activeTabGuard();
-      if (tabId == null) return;
-      const info = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' }).catch(() => null);
-      const company = info?.type === 'PAGE_INFO' ? info.company : 'the company';
-      const role = info?.type === 'PAGE_INFO' ? info.role : 'this role';
-      const description = info?.type === 'PAGE_INFO' ? info.description : undefined;
-      const res = await sendTypedToBackground({
-        type: 'LLM_COVER_LETTER',
-        company,
-        role,
-        description,
-      });
-      if (tabIdRef.current !== tabId) return; // user switched tabs during the LLM call
-      if (res.type === 'LLM_COVER_LETTER_RESULT' && res.text) {
-        setCoverLetter(res.text);
-      } else {
-        setCoverLetter(
-          (res as { error?: string }).error
-            ? `Error: ${(res as { error: string }).error}`
-            : 'Could not generate. Check AI settings.',
-        );
-      }
-    } catch {
-      setCoverLetter('Failed to generate cover letter.');
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  // Analyze job match — compare profile skills vs JD requirements
   const analyzeMatch = useCallback(async () => {
     setBusy(true);
     try {
@@ -1552,7 +1531,7 @@ export function App() {
                       Cover Letter
                     </span>
                     <button
-                      onClick={() => setCoverLetter(null)}
+                      onClick={clearCoverLetter}
                       className="text-slate-500 hover:text-slate-300"
                       title="Dismiss"
                     >
