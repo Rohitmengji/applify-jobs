@@ -2,9 +2,9 @@ import * as pdfjs from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 // IMPLEMENTATION.md §M8 — extract text from an uploaded PDF résumé so parseResumeText /
-// extractResumeWithLLM can seed the profile. Runs in the options page (a DOM context);
-// not unit-tested here (needs a real PDF + the worker) — verified via the build + a live
-// upload. The worker asset is bundled by WXT/Vite via the `?url` import above.
+// extractResumeWithLLM can seed the profile. Runs in the options page (a DOM context).
+// Covered by src/tests/pdf.test.ts, which round-trips real bytes through renderResumePdf
+// rather than mocking pdf.js. The worker asset is bundled by WXT/Vite via the `?url` import.
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 export function isPdf(file: File): boolean {

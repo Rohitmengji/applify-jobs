@@ -662,8 +662,8 @@ positioning. Do not ship Step 2 before Step 1 has produced evidence about what a
 
 ### T-23 · Tests for the untested core
 
-**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4 · **Status:** 🟡 partial — router, cache and
-rate limiter covered; `parser/pdf.ts` and `renderResumePdf` still need real PDF bytes
+**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4 · **Status:** ✅ done — router, cache,
+rate limiter, `parser/pdf.ts` and `renderResumePdf` all covered.
 
 **Change:** In priority order:
 
@@ -675,6 +675,18 @@ rate limiter covered; `parser/pdf.ts` and `renderResumePdf` still need real PDF 
 **Acceptance criteria:** Each file has a test file. Add coverage reporting to CI with thresholds
 set at **current measured coverage**, ratcheting upward — never set an aspirational threshold that
 immediately fails the build.
+
+**On the PDF pair:** tested together, with real bytes and no mocks — the renderer produces a
+document and the parser reads it back. A mocked jsPDF would happily "render" a résumé no
+reader could open, which is precisely the failure worth catching. Malformed input is covered
+three ways: not-a-PDF, empty, and truncated-but-valid-header (the realistic corruption, and
+the one a magic-byte sniff would wave through).
+
+Two environment accommodations are documented in the test file: pdf.js resolves its worker
+through a Vite `?url` import Node cannot load, and jsdom's `File` has no `arrayBuffer()`.
+Neither weakens an assertion. Writing them also surfaced that pdf.js **transfers** the buffer
+it is handed, leaving the caller's copy detached — harmless in the browser, where `File`
+mints a new buffer per call.
 
 ---
 
