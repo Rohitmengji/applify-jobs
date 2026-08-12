@@ -94,6 +94,34 @@ describe('applyLearned', () => {
     expect(f.source).toBe('learned');
   });
 
+  it('reports which entry filled the field, so a correction can supersede it', () => {
+    const f = fld('Portfolio URL');
+    const key = scopeKey(null, fieldFingerprint(f));
+    const learned: LearnedMap = {
+      [key]: { key: null, value: 'https://ada.dev', uses: 1, updatedAt: 0 },
+    };
+    applyLearned([f], learned, profile);
+    expect(f.learnedKey).toBe(key);
+  });
+
+  it('reports the fuzzily-matched entry, which is the one a correction must remove', () => {
+    // The exact-match case is easy. This is the one that mattered: without the key, editing
+    // the field writes a new entry under the *edited* label and leaves the wrong answer
+    // alive to fuzzy-match the next lookalike form.
+    const stored = fld('How many years of relevant experience do you have?');
+    const asked = fld('How many years of relevant experience have you got?');
+    const key = scopeKey(null, fieldFingerprint(stored));
+    const learned: LearnedMap = {
+      [key]: { key: null, value: '5', uses: 1, updatedAt: 0 },
+    };
+
+    applyLearned([asked], learned, profile);
+
+    expect(asked.source).toBe('learned');
+    expect(asked.learnedKey).toBe(key);
+    expect(asked.learnedKey).not.toBe(scopeKey(null, fieldFingerprint(asked)));
+  });
+
   it('fills an unmapped field from a learned profile-key entry (value re-resolved from profile)', () => {
     const f = fld('Mobile');
     const learned: LearnedMap = {

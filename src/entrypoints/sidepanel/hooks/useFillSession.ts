@@ -4,7 +4,7 @@ import type { FromContent, ResolvedFill } from '@/core/messages';
 import type { ProfileKey, SavedAnswer } from '@/core/profile.schema';
 import { getProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
-import { recordLearned, countLearned } from '@/core/storage/learnStore';
+import { recordLearned, countLearned, touchLearned } from '@/core/storage/learnStore';
 import { markSubmitted } from '@/core/storage/appTracker';
 import { logActivity } from '@/core/storage/activityLog';
 import { saveFillProgress, loadFillProgress } from '@/core/storage/fillProgress';
@@ -500,6 +500,13 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       // definition and don't wait.
       pendingLearnRef.current = learnableEntries(notYetLearned, await getProfile());
 
+      // An answer that just filled a field has proved itself useful; eviction goes by last
+      // use, so this is what keeps a long-serving answer from being dropped for a recent one.
+      void touchLearned(
+        fields.filter((f) => f.source === 'learned' && f.learnedKey).map((f) => f.learnedKey!),
+        // Bookkeeping only — losing a timestamp must never cost the user their fill.
+      ).catch(() => {});
+
       // Application tracker + progress cleanup, keyed to THIS job's URL so clearing one
       // job's saved progress never wipes another open tab's job (#multitab).
       try {
@@ -674,7 +681,11 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       try {
         const entries = learnableEntries([edited], await getProfile());
         if (entries.length) {
-          await recordLearned(entries, adapterId);
+          // If this field was pre-filled from a learned answer, the edit is a *correction*:
+          // the entry that produced the wrong value has to go, or it keeps fuzzy-matching
+          // future forms and the user re-corrects it on every application.
+          const superseded = field.learnedKey ? [field.learnedKey] : [];
+          await recordLearned(entries, adapterId, 'user', superseded);
           setLearnedCount(await countLearned()); // reflect the newly-remembered answer live
           learned = true;
         }

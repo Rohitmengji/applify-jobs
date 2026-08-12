@@ -440,12 +440,9 @@ the same kill. This is a two-line afterthought, not the point of the task.
 
 ### T-14 · Learning-engine correction and decay
 
-**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** 🟡 partial —
-points 3 and the Training-tab half of the problem are done (see "Learned answers" triage:
-origin + redundancy badges, both filterable, bulk "Forget all N shown", `isRedundantLearned`,
-`deleteLearnedEntries`). Points 1 and 2 remain.
+**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** ✅ done
 
-**Files:** `src/core/storage/learnStore.ts`,
+**Files:** `src/core/storage/learnStore.ts`, `src/core/engine/learn.ts`, `src/core/types.ts`,
 `src/entrypoints/options/sections/TrainingSection.tsx`
 
 **Problem:** The learning engine stores up to 4000 entries with no TTL, no decay, and no wrongness
@@ -467,9 +464,24 @@ signal. The only correction surface is the Training tab, which is already flagge
 correction-overwrites-rather-than-duplicates. Existing "user-typed answers are never demoted by
 bulk engine fills" behaviour is preserved.
 
-**Note for whoever picks this up:** the passive observer used to stamp the engine's own fills
-with `origin: 'user'`, so on any store that predates that fix the origin field cannot be fully
-trusted. Point 2 must not assume it.
+**How points 1 and 2 landed.** Both needed the same missing fact: _which_ stored entry filled
+a given field. `applyLearned` now records it on the field as `learnedKey`.
+
+That turned out to matter more than the plan implies. The correction case the plan describes —
+overwrite instead of duplicating — already worked for an exact fingerprint match. The broken
+case was the **fuzzy** match: the correction was written under the _edited_ field's
+fingerprint while the wrong entry survived untouched, still able to fuzzy-match the next
+lookalike form. The user re-corrected the same answer on every application and never got rid
+of it. `recordLearned` now takes the superseded key and removes it, skipping the delete when
+the rewrite lands on that same key.
+
+For point 1, `touchLearned` is deliberately separate from `recordLearned`: using an answer is
+not the same event as learning one, and must not touch `updatedAt`, `origin` or the value —
+otherwise a read looks like a write and eviction loses the very distinction it needs.
+
+**Note for whoever picks up point 3:** the passive observer used to stamp the engine's own
+fills with `origin: 'user'`, so on any store that predates that fix the origin field cannot be
+fully trusted. Do not assume it.
 
 ---
 

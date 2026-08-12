@@ -19,8 +19,14 @@ vi.stubGlobal('chrome', {
 });
 
 // Imported AFTER the mock so the module sees `chrome`.
-const { pruneRedundantLearned, getLearned, deleteLearnedEntries, isRedundantLearned } =
-  await import('@/core/storage/learnStore');
+const {
+  pruneRedundantLearned,
+  getLearned,
+  deleteLearnedEntries,
+  isRedundantLearned,
+  recordLearned,
+  touchLearned,
+} = await import('@/core/storage/learnStore');
 
 const profile: Profile = ProfileSchema.parse({
   schemaVersion: 2,
@@ -188,5 +194,125 @@ describe('deleteLearnedEntries', () => {
     expect(await deleteLearnedEntries(['global::text|missing'])).toBe(0);
     expect(await deleteLearnedEntries([])).toBe(0);
     expect(Object.keys(await getLearned())).toHaveLength(1);
+  });
+});
+
+describe('recordLearned corrections (T-14)', () => {
+  beforeEach(() => {
+    delete store.learnedFields;
+  });
+
+  it('removes the entry that produced the wrong value, including a fuzzy match', async () => {
+    // The user was shown "5 years" on a form whose label only *resembled* the stored one.
+    // Correcting it must not leave the original alive to match the next lookalike form.
+    seed({
+      'global::text|years of experience': entry({ value: '5', origin: 'user' }),
+    });
+
+    await recordLearned(
+      [{ fingerprint: 'text|total years experience', key: null, value: '9' }],
+      null,
+      'user',
+      ['global::text|years of experience'],
+    );
+
+    const map = await getLearned();
+    expect(map['global::text|years of experience']).toBeUndefined();
+    expect(map['global::text|total years experience'].value).toBe('9');
+  });
+
+  it('does not delete the superseded entry when the correction lands on it', async () => {
+    // Exact-match correction: the same key is both replaced and rewritten. Deleting after
+    // writing would throw the corrected answer away.
+    seed({ 'global::text|notice period': entry({ value: '3 months', origin: 'user' }) });
+
+    await recordLearned(
+      [{ fingerprint: 'text|notice period', key: null, value: '1 month' }],
+      null,
+      'user',
+      ['global::text|notice period'],
+    );
+
+    expect((await getLearned())['global::text|notice period'].value).toBe('1 month');
+  });
+
+  it('clears the per-ATS entry too, so the stale answer cannot win on that site', async () => {
+    seed({ 'greenhouse::text|salary': entry({ value: '50000', origin: 'user' }) });
+
+    await recordLearned(
+      [{ fingerprint: 'text|expected salary', key: null, value: '80000' }],
+      'greenhouse',
+      'user',
+      ['greenhouse::text|salary'],
+    );
+
+    const map = await getLearned();
+    expect(map['greenhouse::text|salary']).toBeUndefined();
+    expect(map['greenhouse::text|expected salary'].value).toBe('80000');
+    expect(map['global::text|expected salary'].value).toBe('80000');
+  });
+
+  it('deletes nothing when no superseded key is supplied', async () => {
+    // A bulk engine fill passes no replaceKeys; it must never remove a user's answer.
+    seed({ 'global::text|why us': entry({ value: 'Mission', origin: 'user' }) });
+
+    await recordLearned(
+      [{ fingerprint: 'text|why here', key: null, value: 'Team' }],
+      null,
+      'engine',
+    );
+
+    expect((await getLearned())['global::text|why us'].value).toBe('Mission');
+  });
+});
+
+describe('touchLearned + eviction (T-14)', () => {
+  beforeEach(() => {
+    delete store.learnedFields;
+  });
+
+  it('records last use without disturbing the value, origin or write time', async () => {
+    seed({
+      'global::text|q': entry({ value: 'answer', origin: 'user', updatedAt: 1000, uses: 4 }),
+    });
+
+    await touchLearned(['global::text|q']);
+
+    const e = (await getLearned())['global::text|q'];
+    expect(e.lastUsedAt).toBeGreaterThan(1000);
+    // Using an answer is not learning one: these must be untouched, or eviction loses the
+    // distinction it depends on and a read starts looking like a write.
+    expect(e.value).toBe('answer');
+    expect(e.origin).toBe('user');
+    expect(e.updatedAt).toBe(1000);
+    expect(e.uses).toBe(4);
+  });
+
+  it('ignores keys that no longer exist', async () => {
+    seed({ 'global::text|q': entry({ value: 'a' }) });
+    await expect(touchLearned(['global::text|gone', ''])).resolves.toBeUndefined();
+    expect(Object.keys(await getLearned())).toHaveLength(1);
+  });
+
+  it('keeps a long-serving answer over a recently written but unused one', async () => {
+    // The regression this closes: eviction sorted by updatedAt, so an answer written once
+    // long ago and used on every application since was dropped first.
+    const map: LearnedMap = {};
+    for (let i = 0; i < 4000; i++) {
+      map[`global::text|filler${i}`] = entry({ value: String(i), updatedAt: 9_000_000 + i });
+    }
+    map['global::text|veteran'] = entry({
+      value: 'still useful',
+      updatedAt: 1, // written long ago
+      lastUsedAt: 9_999_999, // but used on the most recent application
+    });
+    seed(map);
+
+    // One more write pushes the map over the 4000 cap.
+    await recordLearned([{ fingerprint: 'text|newest', key: null, value: 'x' }]);
+
+    const after = await getLearned();
+    expect(after['global::text|veteran']).toBeDefined();
+    expect(Object.keys(after).length).toBeLessThanOrEqual(4000);
   });
 });

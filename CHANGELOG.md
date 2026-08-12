@@ -60,6 +60,11 @@ place.
 - Bug reports exported to GitHub carried the full application URL, publishing which role the
   user was applying for. Reduced to the hostname; screenshots are no longer implied to be
   attached.
+- Correcting an answer the extension had learned now removes the entry that produced the
+  wrong value. Previously that only worked when the label matched exactly; a fuzzy match left
+  the wrong answer in place, so the same correction had to be made on every application.
+- Learned answers are evicted by when they were last _used_, not last written, so an answer
+  typed once and relied on ever since is no longer discarded ahead of a recent one-off.
 - The onboarding modal had no focus management, so Tab walked out of it into the page
   underneath. It is now a labelled, focus-trapped dialog that restores focus on close.
 - Validation errors and wizard failures are announced to screen readers rather than only

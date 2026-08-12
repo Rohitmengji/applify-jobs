@@ -27,11 +27,17 @@ async function setLearned(map: LearnedMap): Promise<void> {
   await chrome.storage.local.set({ [KEY]: stamp(VERSION, map) });
 }
 
-// Bound growth: when over cap, evict the stalest (least-recently-updated, then least-used).
+// Bound growth: when over cap, evict the least-recently-USED, then least-used.
+//
+// Sorting by `updatedAt` (last write) discarded answers that were working: an entry typed
+// once two years ago and used on every application since would be evicted ahead of one typed
+// last week and never needed again. `lastUsedAt` falls back to `updatedAt` for entries
+// written before it existed, which is the same behaviour they had before.
 function capMap(map: LearnedMap): void {
   const keys = Object.keys(map);
   if (keys.length <= MAX_ENTRIES) return;
-  keys.sort((a, b) => map[a].updatedAt - map[b].updatedAt || map[a].uses - map[b].uses);
+  const lastUse = (k: string) => map[k].lastUsedAt ?? map[k].updatedAt;
+  keys.sort((a, b) => lastUse(a) - lastUse(b) || map[a].uses - map[b].uses);
   for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete map[k];
 }
 
@@ -45,6 +51,17 @@ export async function recordLearned(
   entries: { fingerprint: string; key: ProfileKey | null; value: string }[],
   adapterId: string | null = null,
   origin: 'user' | 'engine' = 'user',
+  /**
+   * Scope keys of the learned entries that produced the values being corrected.
+   *
+   * A correction must remove the entry that actually filled the field, not merely write a
+   * new one. When the original was a *fuzzy* match its scope key differs from the edited
+   * field's fingerprint, so without this the wrong answer survives and keeps fuzzy-matching
+   * future forms — the user corrects it once per application, forever.
+   *
+   * Only ever passed for a user edit. A bulk engine fill must not delete anything.
+   */
+  replaceKeys: string[] = [],
 ): Promise<void> {
   if (entries.length === 0) return;
   const run = writeChain.then(async () => {
@@ -54,14 +71,58 @@ export async function recordLearned(
       const prev = map[k];
       // A user answer outranks an engine one; never let a bulk fill downgrade a real answer.
       const keptOrigin = prev?.origin === 'user' ? 'user' : origin;
-      map[k] = { key, value, uses: (prev?.uses ?? 0) + 1, updatedAt: now, origin: keptOrigin };
+      map[k] = {
+        key,
+        value,
+        uses: (prev?.uses ?? 0) + 1,
+        updatedAt: now,
+        lastUsedAt: prev?.lastUsedAt,
+        origin: keptOrigin,
+      };
     };
+    const written = new Set<string>();
     for (const { fingerprint, key, value } of entries) {
-      if (adapterId) write(scopeKey(adapterId, fingerprint), key, value); // per-ATS
-      write(scopeKey(null, fingerprint), key, value); // global fallback
+      if (adapterId) {
+        const k = scopeKey(adapterId, fingerprint);
+        write(k, key, value); // per-ATS
+        written.add(k);
+      }
+      const g = scopeKey(null, fingerprint);
+      write(g, key, value); // global fallback
+      written.add(g);
+    }
+    // Drop the superseded entry, unless this correction happens to have landed on it.
+    for (const k of replaceKeys) {
+      if (!written.has(k)) delete map[k];
     }
     capMap(map);
     await setLearned(map);
+  });
+  writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
+  return run;
+}
+
+/**
+ * Mark learned entries as having just filled a field.
+ *
+ * Separate from `recordLearned` because using an answer is not the same event as learning
+ * one: this must not touch `updatedAt`, `origin` or the value, or a read would start looking
+ * like a write and eviction would lose the distinction it depends on.
+ */
+export async function touchLearned(scopeKeys: string[]): Promise<void> {
+  const keys = [...new Set(scopeKeys)].filter(Boolean);
+  if (keys.length === 0) return;
+  const run = writeChain.then(async () => {
+    const map = await getLearned();
+    const now = Date.now();
+    let changed = false;
+    for (const k of keys) {
+      const entry = map[k];
+      if (!entry) continue; // evicted or forgotten since the fill
+      entry.lastUsedAt = now;
+      changed = true;
+    }
+    if (changed) await setLearned(map);
   });
   writeChain = run.catch(() => {}); // keep the chain alive even if one write fails
   return run;

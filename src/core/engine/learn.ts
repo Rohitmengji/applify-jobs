@@ -16,6 +16,13 @@ export interface LearnedEntry {
   uses: number;
   updatedAt: number;
   /**
+   * When this answer last actually filled a field. Eviction goes by this rather than
+   * `updatedAt`, so an answer written once years ago but used on every application is not
+   * discarded ahead of one typed last week and never needed since. Absent on entries
+   * predating the field — `updatedAt` stands in.
+   */
+  lastUsedAt?: number;
+  /**
    * Who produced this answer. 'user' is a value the applicant typed or picked; 'engine' is
    * one the extension filled and the applicant merely didn't override. Absent on entries
    * written before provenance was tracked — treat those as unknown, not as 'user'.
@@ -161,11 +168,21 @@ export function applyLearned(
     // Try all fingerprints (primary + secondary) for exact match
     const fps = fieldFingerprints(f);
     let entry: LearnedEntry | undefined;
+    let matchedKey: string | undefined;
 
     for (const fp of fps) {
-      entry =
-        (adapterId ? learned[scopeKey(adapterId, fp)] : undefined) ?? learned[scopeKey(null, fp)];
-      if (entry) break;
+      const scoped = adapterId ? scopeKey(adapterId, fp) : null;
+      if (scoped && learned[scoped]) {
+        entry = learned[scoped];
+        matchedKey = scoped;
+        break;
+      }
+      const global = scopeKey(null, fp);
+      if (learned[global]) {
+        entry = learned[global];
+        matchedKey = global;
+        break;
+      }
     }
 
     // 2) Fuzzy match — search all stored fingerprints for a similar label
@@ -176,6 +193,7 @@ export function applyLearned(
         const fpTokens = tokenize(fpLabel);
         let bestScore = 0;
         let bestEntry: LearnedEntry | undefined;
+        let bestKey: string | undefined;
 
         for (const key of allKeys) {
           const storedFp = key.split('::')[1] ?? '';
@@ -190,9 +208,13 @@ export function applyLearned(
           if (score + usageBoost > bestScore && score >= 0.5) {
             bestScore = score + usageBoost;
             bestEntry = learned[key];
+            bestKey = key;
           }
         }
-        if (bestEntry) entry = bestEntry;
+        if (bestEntry) {
+          entry = bestEntry;
+          matchedKey = bestKey;
+        }
       }
     }
 
@@ -212,6 +234,7 @@ export function applyLearned(
       f.source = 'learned';
       f.reason = `Learned (used ${entry.uses}x)`;
       f.value = mapped;
+      f.learnedKey = matchedKey;
     } else if (entry.value) {
       // No key, or the key resolves to nothing in the current profile — the remembered
       // literal is the only real answer we have, so never leave the field blank.
@@ -219,6 +242,7 @@ export function applyLearned(
       f.confidence = confidence;
       f.source = 'learned';
       f.reason = `Learned answer (used ${entry.uses}x)`;
+      f.learnedKey = matchedKey;
     }
   }
   return fields;

@@ -53,6 +53,14 @@ export interface DetectedField {
   reason?: string;
   /** Index of the frame this field was detected in (0 = top frame). */
   frameId?: number;
+  /**
+   * Scope key of the learned entry that produced this value, when `source === 'learned'`.
+   *
+   * Needed because the match may have been fuzzy: without it, correcting the answer writes a
+   * new entry under the *edited* field's fingerprint and leaves the wrong one in place, still
+   * able to fuzzy-match the next form. See learnStore.recordLearned(replaceKey).
+   */
+  learnedKey?: string;
 }
 
 export type WizardStatus =
