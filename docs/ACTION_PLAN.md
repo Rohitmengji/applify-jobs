@@ -547,13 +547,10 @@ Do not let these block submission.
 
 ### T-18 · Decompose `sidepanel/App.tsx`
 
-**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** 🟡 3 of 5 — `useTailoredResume` and
-`useCoverLetter` extracted, `zustand` removed, and every stale closure in the panel fixed
-(lint is now 0 errors / 0 warnings). `useFillSession` and `useWizard` remain and must move
-together: `isRunning`, `canUndo` and both frame refs are written from `detect`, the
-broadcast listener and `fillAll`. App.tsx is 1,826 lines against a 400-line target.
+**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** ✅ done — `App.tsx` is 317 lines,
+down from 1,826.
 
-**Files:** `src/entrypoints/sidepanel/App.tsx` (1,797 lines, ~25 `useState` hooks)
+**Files:** `src/entrypoints/sidepanel/App.tsx`
 
 **Change:** Extract **feature hooks** — `useFillSession`, `useWizard`, `useFieldReview`,
 `useLlmDrafting`, `useToolsDrawer` — one per PR, each mechanical and independently reviewable.
@@ -565,6 +562,24 @@ use it — if it is still unused when this task completes, remove it from `packa
 
 **Acceptance criteria:** `App.tsx` under 400 lines. No behaviour change. Each hook has at least one
 test.
+
+**How it actually landed.** The named split did not survive contact: `useFieldReview` and
+`useToolsDrawer` were not real seams, and `useFillSession`/`useWizard` could not be separated
+along state lines because `detect` resets both at once. What worked instead:
+
+- `usePanelShell` — busy/notice/aiError, the bound tab, and the guard **ref**. This exists to
+  break a genuine cycle: the session defines the guard, but cover letter, tailoring and the
+  wizard all need to call it and two of them are constructed first.
+- `useFillSession` — the page session, constructing `useWizard` itself so the guard/busy cycle
+  closes inside one module.
+- `useLlmDrafting`, plus five pure `lib/` modules (`detectPage`, `pageContext`, `fillRecord`,
+  `autoCoverLetter`, `enrich`) that carry the bulk of what used to be inline in `detect` and
+  `fillAll`.
+
+Two small behaviour corrections came out of it, both noted in the commit: the "Draft All" button
+and the batch run now share one `isDraftable` predicate (they had drifted, so the button could
+appear on a page where every candidate was a protected question), and the résumé picker's label
+is now actually associated with its `<select>`.
 
 Apply the same treatment to `TrainingSection.tsx` (1,135 lines) as a follow-up.
 

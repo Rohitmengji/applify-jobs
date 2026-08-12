@@ -40,6 +40,9 @@ place.
   regenerate them.
 - The learned-answers list is a real sortable table with a per-site filter, rather than a
   div list a screen reader could not navigate.
+- The side panel is decomposed: `App.tsx` is 317 lines, down from 1,826. Behaviour is
+  unchanged; the fill session, wizard, drafting and page-inspection logic now live in hooks
+  and pure `lib/` modules that can be tested without a browser.
 - One typed messaging path. The untyped `sendToContent` / `sendToBackground` helpers and the
   three raw `chrome.runtime.sendMessage` callers that had appeared alongside them are gone.
 - The E2E suite is now a required CI check rather than nightly and non-blocking.
@@ -67,6 +70,11 @@ place.
 - Fill statistics recorded near-zero filled/failed counts, and every cross-step review entry
   was labelled step 1. Both read state captured on first render; they now read the values the
   fill actually produced.
+- "Draft All with AI" could appear on a page where every open question was a protected one,
+  then report it had nothing to draft — the button's visibility test and the batch run's
+  filter had drifted apart. Both now use one predicate.
+- The résumé picker's label was not associated with its `<select>`, so a screen reader
+  announced an unlabelled combo box.
 - The version no longer has to be kept in sync by hand between `package.json` and
   `wxt.config.ts`; the build fails on drift.
 
