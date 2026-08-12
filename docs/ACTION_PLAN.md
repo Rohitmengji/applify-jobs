@@ -440,12 +440,9 @@ the same kill. This is a two-line afterthought, not the point of the task.
 
 ### T-14 · Learning-engine correction and decay
 
-**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** 🟡 partial —
-points 3 and the Training-tab half of the problem are done (see "Learned answers" triage:
-origin + redundancy badges, both filterable, bulk "Forget all N shown", `isRedundantLearned`,
-`deleteLearnedEntries`). Points 1 and 2 remain.
+**Priority:** P1 · **Size:** M · **Gap:** not in Part 4 — new finding · **Status:** ✅ done
 
-**Files:** `src/core/storage/learnStore.ts`,
+**Files:** `src/core/storage/learnStore.ts`, `src/core/engine/learn.ts`, `src/core/types.ts`,
 `src/entrypoints/options/sections/TrainingSection.tsx`
 
 **Problem:** The learning engine stores up to 4000 entries with no TTL, no decay, and no wrongness
@@ -467,9 +464,24 @@ signal. The only correction surface is the Training tab, which is already flagge
 correction-overwrites-rather-than-duplicates. Existing "user-typed answers are never demoted by
 bulk engine fills" behaviour is preserved.
 
-**Note for whoever picks this up:** the passive observer used to stamp the engine's own fills
-with `origin: 'user'`, so on any store that predates that fix the origin field cannot be fully
-trusted. Point 2 must not assume it.
+**How points 1 and 2 landed.** Both needed the same missing fact: _which_ stored entry filled
+a given field. `applyLearned` now records it on the field as `learnedKey`.
+
+That turned out to matter more than the plan implies. The correction case the plan describes —
+overwrite instead of duplicating — already worked for an exact fingerprint match. The broken
+case was the **fuzzy** match: the correction was written under the _edited_ field's
+fingerprint while the wrong entry survived untouched, still able to fuzzy-match the next
+lookalike form. The user re-corrected the same answer on every application and never got rid
+of it. `recordLearned` now takes the superseded key and removes it, skipping the delete when
+the rewrite lands on that same key.
+
+For point 1, `touchLearned` is deliberately separate from `recordLearned`: using an answer is
+not the same event as learning one, and must not touch `updatedAt`, `origin` or the value —
+otherwise a read looks like a write and eviction loses the very distinction it needs.
+
+**Note for whoever picks up point 3:** the passive observer used to stamp the engine's own
+fills with `origin: 'user'`, so on any store that predates that fix the origin field cannot be
+fully trusted. Do not assume it.
 
 ---
 
@@ -547,13 +559,10 @@ Do not let these block submission.
 
 ### T-18 · Decompose `sidepanel/App.tsx`
 
-**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** 🟡 3 of 5 — `useTailoredResume` and
-`useCoverLetter` extracted, `zustand` removed, and every stale closure in the panel fixed
-(lint is now 0 errors / 0 warnings). `useFillSession` and `useWizard` remain and must move
-together: `isRunning`, `canUndo` and both frame refs are written from `detect`, the
-broadcast listener and `fillAll`. App.tsx is 1,826 lines against a 400-line target.
+**Priority:** P1 · **Size:** L · **Gap:** A1 · **Status:** ✅ done — `App.tsx` is 317 lines,
+down from 1,826.
 
-**Files:** `src/entrypoints/sidepanel/App.tsx` (1,797 lines, ~25 `useState` hooks)
+**Files:** `src/entrypoints/sidepanel/App.tsx`
 
 **Change:** Extract **feature hooks** — `useFillSession`, `useWizard`, `useFieldReview`,
 `useLlmDrafting`, `useToolsDrawer` — one per PR, each mechanical and independently reviewable.
@@ -565,6 +574,24 @@ use it — if it is still unused when this task completes, remove it from `packa
 
 **Acceptance criteria:** `App.tsx` under 400 lines. No behaviour change. Each hook has at least one
 test.
+
+**How it actually landed.** The named split did not survive contact: `useFieldReview` and
+`useToolsDrawer` were not real seams, and `useFillSession`/`useWizard` could not be separated
+along state lines because `detect` resets both at once. What worked instead:
+
+- `usePanelShell` — busy/notice/aiError, the bound tab, and the guard **ref**. This exists to
+  break a genuine cycle: the session defines the guard, but cover letter, tailoring and the
+  wizard all need to call it and two of them are constructed first.
+- `useFillSession` — the page session, constructing `useWizard` itself so the guard/busy cycle
+  closes inside one module.
+- `useLlmDrafting`, plus five pure `lib/` modules (`detectPage`, `pageContext`, `fillRecord`,
+  `autoCoverLetter`, `enrich`) that carry the bulk of what used to be inline in `detect` and
+  `fillAll`.
+
+Two small behaviour corrections came out of it, both noted in the commit: the "Draft All" button
+and the batch run now share one `isDraftable` predicate (they had drifted, so the button could
+appear on a page where every candidate was a protected question), and the résumé picker's label
+is now actually associated with its `<select>`.
 
 Apply the same treatment to `TrainingSection.tsx` (1,135 lines) as a follow-up.
 
@@ -647,8 +674,8 @@ positioning. Do not ship Step 2 before Step 1 has produced evidence about what a
 
 ### T-23 · Tests for the untested core
 
-**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4 · **Status:** 🟡 partial — router, cache and
-rate limiter covered; `parser/pdf.ts` and `renderResumePdf` still need real PDF bytes
+**Priority:** P1 · **Size:** L · **Gaps:** T2, T3, T4 · **Status:** ✅ done — router, cache,
+rate limiter, `parser/pdf.ts` and `renderResumePdf` all covered.
 
 **Change:** In priority order:
 
@@ -660,6 +687,18 @@ rate limiter covered; `parser/pdf.ts` and `renderResumePdf` still need real PDF 
 **Acceptance criteria:** Each file has a test file. Add coverage reporting to CI with thresholds
 set at **current measured coverage**, ratcheting upward — never set an aspirational threshold that
 immediately fails the build.
+
+**On the PDF pair:** tested together, with real bytes and no mocks — the renderer produces a
+document and the parser reads it back. A mocked jsPDF would happily "render" a résumé no
+reader could open, which is precisely the failure worth catching. Malformed input is covered
+three ways: not-a-PDF, empty, and truncated-but-valid-header (the realistic corruption, and
+the one a magic-byte sniff would wave through).
+
+Two environment accommodations are documented in the test file: pdf.js resolves its worker
+through a Vite `?url` import Node cannot load, and jsdom's `File` has no `arrayBuffer()`.
+Neither weakens an assertion. Writing them also surfaced that pdf.js **transfers** the buffer
+it is handed, leaving the caller's copy detached — harmless in the browser, where `File`
+mints a new buffer per call.
 
 ---
 

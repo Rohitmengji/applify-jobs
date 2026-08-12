@@ -37,7 +37,12 @@ describe('accessibility guards', () => {
   });
 
   it('wizard failure is assertive and wizard progress is polite', () => {
-    const src = read('entrypoints/sidepanel/App.tsx');
+    // Searched across the panel rather than pinned to one file: this guard protects the
+    // announcement, not the address. Pinning it to App.tsx made it fail the first time the
+    // banners moved into their own component, which told us nothing about accessibility.
+    const src = walk(join(SRC, 'entrypoints/sidepanel'))
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
     expect(src).toMatch(/phase === 'error'[\s\S]{0,200}aria-live="assertive"/);
     expect(src).toMatch(/phase === 'stopped'[\s\S]{0,200}aria-live="polite"/);
   });
