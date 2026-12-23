@@ -18,6 +18,10 @@ const SETTLE_AFTER_NAV_MS = 800; // wait after URL change before detecting
 const FORM_SELECTORS = [
   'input',
   'textarea',
+  '[contenteditable]',
+  '[role=dialog]',
+  'label',
+  'legend',
   'select',
   '[role=combobox]',
   '[role=listbox]',
@@ -130,8 +134,9 @@ function hasNewFields(fields: DetectedField[]): boolean {
   let hasNew = false;
   const currentUids = new Set<string>();
   for (const f of fields) {
-    currentUids.add(f.uid);
-    if (!knownUids.has(f.uid)) hasNew = true;
+    const identity = JSON.stringify([f.uid, f.kind, f.signals]);
+    currentUids.add(identity);
+    if (!knownUids.has(identity)) hasNew = true;
   }
   // Also detect if fields were removed
   for (const uid of knownUids) {
@@ -144,6 +149,11 @@ function hasNewFields(fields: DetectedField[]): boolean {
 
 function isMeaningfulMutation(mutations: MutationRecord[]): boolean {
   for (const m of mutations) {
+    if (
+      m.type === 'characterData' &&
+      m.target.parentElement?.closest('label,legend,[role=dialog],[class*=chatbot],form')
+    )
+      return true;
     // Attribute changes on form-relevant elements (e.g., aria-expanded toggling a panel)
     if (m.type === 'attributes' && m.target instanceof HTMLElement) {
       if (m.target.matches(FORM_SELECTORS)) return true;
@@ -199,7 +209,19 @@ export function startAutoDetect(broadcast: BroadcastFn, onFields: FieldsCallback
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['aria-expanded', 'aria-hidden', 'class', 'hidden'],
+    characterData: true,
+    attributeFilter: [
+      'aria-expanded',
+      'aria-hidden',
+      'class',
+      'hidden',
+      'aria-label',
+      'aria-labelledby',
+      'placeholder',
+      'contenteditable',
+      'disabled',
+      'readonly',
+    ],
   });
 
   // URL change detection — save originals for cleanup

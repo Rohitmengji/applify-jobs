@@ -13,7 +13,7 @@ const LABEL_MAP: Record<string, ProfileKey> = {
   'enter location': 'personal.address.city',
   'current location': 'personal.address.city',
   'preferred location': 'personal.address.city',
-  'full name': 'personal.firstName',
+
   'first name': 'personal.firstName',
   'last name': 'personal.lastName',
   'middle name': 'personal.middleName',

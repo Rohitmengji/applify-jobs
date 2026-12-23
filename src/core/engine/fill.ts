@@ -614,7 +614,9 @@ export async function fillOne(
 
       // Contenteditable rich-text editors (classified as textarea but are divs, not inputs)
       if (
-        el.getAttribute('contenteditable') === 'true' &&
+        el.matches(
+          '[contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only]',
+        ) &&
         !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
       ) {
         setContentEditable(el, v);
@@ -713,7 +715,9 @@ export function snapshotFieldValue(field: DetectedField): string {
     case 'date':
     case 'textarea':
       if (
-        el.getAttribute('contenteditable') === 'true' &&
+        el.matches(
+          '[contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only]',
+        ) &&
         !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
       ) {
         return el.textContent ?? '';
@@ -769,7 +773,9 @@ export async function revertFieldValue(
     case 'date':
     case 'textarea': {
       if (
-        el.getAttribute('contenteditable') === 'true' &&
+        el.matches(
+          '[contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only]',
+        ) &&
         !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
       ) {
         setContentEditable(el, before);

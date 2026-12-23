@@ -30,7 +30,7 @@ const SELECTOR = [
   '[data-automation-id*="dateWidget"] input',
   // Generic ARIA patterns for custom inputs
   '[role=spinbutton]',
-  '[contenteditable=true][role=textbox]',
+  '[contenteditable=""], [contenteditable=plaintext-only]',
   // Rich-text editors (Quill, TipTap, ProseMirror, Draft.js) — often don't have role=textbox
   '[contenteditable=true]:not([role=button]):not([role=option]):not([role=menuitem]):not([contenteditable=false] *)',
   // Internal/custom career sites: common patterns for forms not using standard ARIA

@@ -312,7 +312,11 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
           const manual = new Map(prev.filter((f) => f.source === 'manual').map((f) => [f.uid, f]));
           const others = prev.filter((f) => (f.frameId ?? 0) !== fid);
           const incoming = msg.fields.map((f) => ({
-            ...(f.existing || excluded(f) ? f : (manual.get(f.uid) ?? f)),
+            ...(f.existing ||
+            excluded(f) ||
+            JSON.stringify(manual.get(f.uid)?.signals) !== JSON.stringify(f.signals)
+              ? f
+              : (manual.get(f.uid) ?? f)),
             frameId: fid,
           }));
           return [...others, ...incoming];
