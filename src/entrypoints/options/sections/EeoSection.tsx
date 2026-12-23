@@ -11,7 +11,7 @@ export function EeoSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="EEO (voluntary)"
-      description="All optional. Leave blank to decline to self-identify — the engine never guesses these."
+      description="Optional profile information. Choose whether to disclose it on each application. Leaving this blank does not select an answer on a form."
     >
       <Field label="Gender">
         <TextInput value={e.gender ?? ''} onChange={(v) => setE({ gender: v })} />

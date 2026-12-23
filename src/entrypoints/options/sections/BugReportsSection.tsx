@@ -102,22 +102,24 @@ export function BugReportsSection() {
       <div>
         <h2 className="text-lg font-semibold text-slate-100">Bug Reports</h2>
         <p className="text-sm text-slate-400">
-          User-submitted reports. Review, approve to create GitHub issues, or dismiss.
+          Reports are stored locally. Remove private details before opening a GitHub issue draft.
         </p>
       </div>
 
       {/* Quick submit form */}
       {showForm ? (
         <div className="rounded-lg border border-slate-700 bg-slate-800/60 p-4 space-y-2">
-          <h3 className="text-xs font-semibold text-slate-200">Submit a Bug Report</h3>
+          <h3 className="text-xs font-semibold text-slate-200">Record a problem</h3>
           <input
             type="text"
+            aria-label="Report title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="What went wrong?"
             className="w-full rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500"
           />
           <textarea
+            aria-label="Steps to reproduce"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Steps to reproduce, which page/section, what you expected..."
@@ -130,7 +132,7 @@ export function BugReportsSection() {
               disabled={!title.trim()}
               className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
             >
-              Submit
+              Save report
             </button>
             <button
               onClick={() => setShowForm(false)}
@@ -148,7 +150,7 @@ export function BugReportsSection() {
           onClick={() => setShowForm(true)}
           className="rounded-lg border border-dashed border-slate-600 px-4 py-2 text-xs text-slate-400 transition hover:border-indigo-500 hover:text-indigo-400"
         >
-          + Submit a new bug report
+          + Record a problem
         </button>
       )}
 
@@ -328,7 +330,7 @@ function ReportCard({
               onClick={() => onCreateIssue(report)}
               className="text-[10px] text-green-400 hover:text-green-300 font-medium"
             >
-              🚀 Create GitHub Issue
+              Open GitHub draft
             </button>
             <button
               onClick={() => onCopy(report)}

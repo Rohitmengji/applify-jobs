@@ -3,6 +3,7 @@ import type { Profile } from '@/core/profile.schema';
 
 export interface SectionProps {
   draft: Profile;
+  profileId?: string | null;
   // Function-only updater so App can keep the `Profile | null` loading state to itself.
   setDraft: (updater: (prev: Profile) => Profile) => void;
 }
@@ -67,16 +68,19 @@ export function TextInput({ value, onChange, ...rest }: TextProps) {
 export function TextArea({
   value,
   onChange,
+  ariaLabel,
   rows = 3,
   placeholder,
 }: {
   value: string;
   onChange: (v: string) => void;
+  ariaLabel?: string;
   rows?: number;
   placeholder?: string;
 }) {
   return (
     <textarea
+      aria-label={ariaLabel}
       className={inputCls}
       rows={rows}
       placeholder={placeholder}
@@ -96,7 +100,10 @@ export function Toggle({
   label: string;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-slate-300">
+    <label
+      className="flex items-center gap-2 text-sm text-slate-300"
+      style={{ flexWrap: 'nowrap' }}
+    >
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
@@ -141,6 +148,7 @@ export function RowCard({ children, onRemove }: { children: ReactNode; onRemove:
       <button
         onClick={onRemove}
         className="absolute right-2 top-2 text-xs text-slate-500 hover:text-red-400"
+        aria-label="Remove entry"
         title="Remove"
       >
         ✕

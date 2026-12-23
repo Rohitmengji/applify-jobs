@@ -6,11 +6,7 @@ interface Props {
   plan: { fill: number; input: number; sensitive: number };
   pendingSubmit: { url: string; label: string } | null;
   submitted: boolean;
-  destination: string;
   onConfirmSubmitted: () => void;
-  resumeOptions: { id: string; label: string }[];
-  selectedResumeId: string | undefined;
-  onSelectResume: (id: string) => void;
 }
 
 /**
@@ -25,11 +21,7 @@ export function PreFillFooter({
   plan,
   pendingSubmit,
   submitted,
-  destination,
   onConfirmSubmitted,
-  resumeOptions,
-  selectedResumeId,
-  onSelectResume,
 }: Props) {
   return (
     <>
@@ -84,29 +76,6 @@ export function PreFillFooter({
               </span>
             </button>
           )}
-        </div>
-      )}
-
-      {/* Résumé picker — shown only when the user has a clear upload destination */}
-      {resumeOptions.length > 0 && (
-        <div className="mx-3 mb-1 mt-1 flex items-center gap-2">
-          <label htmlFor="oca-resume-pick" className="text-[10px] font-medium text-slate-400">
-            <span aria-hidden>📎</span>
-            Attach to {destination}
-          </label>
-          <select
-            id="oca-resume-pick"
-            className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200"
-            value={selectedResumeId ?? ''}
-            onChange={(e) => onSelectResume(e.target.value)}
-          >
-            <option value="">Do not attach</option>
-            {resumeOptions.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </select>
         </div>
       )}
     </>

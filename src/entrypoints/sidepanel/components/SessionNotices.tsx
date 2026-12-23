@@ -47,11 +47,9 @@ export function SessionNotices({
       )}
 
       {/* Track record on this ATS (§9) — honest about how much is actually proven here. */}
-      {!busy && hasFields && priorSubmissions != null && (
+      {!busy && hasFields && priorSubmissions != null && priorSubmissions > 0 && (
         <div className="mx-3 mt-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-1.5 text-[10px] text-slate-400">
-          {priorSubmissions === 0
-            ? `First time filling on ${adapterId ?? 'this site'} — check everything before you submit.`
-            : `You've completed ${priorSubmissions} application${priorSubmissions === 1 ? '' : 's'} on ${adapterId ?? 'this site'} before.`}
+          {`You've completed ${priorSubmissions} application${priorSubmissions === 1 ? '' : 's'} on ${adapterId ?? 'this site'} before.`}
         </div>
       )}
 
@@ -63,13 +61,10 @@ export function SessionNotices({
           role="status"
           className="mx-3 mt-2 rounded-lg border border-orange-600/40 bg-orange-950/40 px-3 py-2 text-[11px] text-orange-300"
         >
-          <span className="font-semibold">Heuristic mode:</span> this {adapterId} page&apos;s
-          structure doesn&apos;t match our adapter — falling back to general-purpose matching. Fills
-          may need extra review.{' '}
+          Few fields matched this site’s rules. Check the suggested answers carefully.{' '}
           <button onClick={onReportSite} className="font-medium underline hover:text-orange-200">
             Report this site
           </button>{' '}
-          so we can fix the adapter.
         </div>
       )}
 
@@ -82,7 +77,7 @@ export function SessionNotices({
         >
           <div className="text-slate-200">
             <span className="font-medium text-green-400">
-              ✓ Filled {okCount} field{okCount === 1 ? '' : 's'}
+              {okCount ? 'Verified' : 'Filled'} {okCount} field{okCount === 1 ? '' : 's'}
             </span>
             {failCount > 0 && (
               <span className="text-amber-400">

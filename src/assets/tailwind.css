@@ -61,3 +61,162 @@ option {
   background-color: rgb(30 41 59);
   color: rgb(226 232 240);
 }
+
+/* Keep the extension's typography and controls independent of Chrome's default 13px UI. */
+:is(.workspace, .review-panel) {
+  font-family: system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  accent-color: #818cf8;
+  --color-slate-500: #a6b6cd;
+  --color-indigo-500: #a5b4fc;
+  --color-red-500: #fda4af;
+}
+:is(.workspace, .review-panel)
+  :is([class~='text-[9px]'], [class~='text-[10px]'], [class~='text-[11px]']) {
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+:is(.workspace, .review-panel) :is(input, select, textarea, button) {
+  max-width: 100%;
+  min-width: 0;
+  scroll-margin-block: 5rem 9rem;
+}
+:is(.workspace, .review-panel) :is(input, textarea)::placeholder {
+  color: #a1b1c8;
+}
+button:enabled,
+summary,
+select:enabled {
+  cursor: pointer;
+}
+.workspace nav {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 4px 12px 8px 4px;
+}
+.workspace nav [aria-current] {
+  box-shadow: inset 3px 0 #818cf8;
+  color: #e0e7ff;
+}
+.workspace main {
+  outline: none;
+}
+.workspace section > div:first-child h2 {
+  font-size: 1.375rem;
+  line-height: 1.35;
+  margin-bottom: 0.4rem;
+}
+.workspace section > div:first-child {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #334155;
+}
+.workspace .save-bar {
+  z-index: 10;
+  margin-top: 1.5rem;
+}
+.transfer-menu {
+  width: min(15rem, 90vw);
+  max-height: 55dvh;
+  overflow: auto;
+}
+.section-picker {
+  display: none;
+}
+.workspace [role='alert'] {
+  scroll-margin-block: 10rem;
+}
+.workspace input[type='file']::file-selector-button {
+  background: #334155;
+  color: #e0e7ff;
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  margin-right: 0.5rem;
+  cursor: pointer;
+}
+@media (max-width: 800px) {
+  .workspace {
+    display: block;
+    padding: 1rem;
+  }
+  .workspace nav {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0 0 1rem;
+  }
+  .workspace nav > button,
+  .workspace nav > h1 + div {
+    display: none;
+  }
+  .workspace .section-picker {
+    display: block;
+  }
+  .workspace .save-bar {
+    position: sticky;
+  }
+  .workspace .save-bar details {
+    position: static;
+  }
+  .transfer-menu {
+    left: 0;
+  }
+}
+@media (max-width: 630px) {
+  .workspace main .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace main .grid > * {
+    grid-column: auto;
+    min-width: 0;
+  }
+  .workspace main .flex:not(.overflow-x-auto) {
+    flex-wrap: wrap;
+  }
+  .workspace main .flex > * {
+    max-width: 100%;
+  }
+  .workspace main .save-bar {
+    gap: 0.375rem;
+  }
+  .workspace main .save-bar > span {
+    order: 1;
+  }
+}
+@media (max-height: 480px) {
+  .workspace .save-bar {
+    position: relative;
+  }
+}
+.review-panel {
+  scroll-padding-bottom: 6rem;
+}
+.review-panel header select {
+  max-width: 10rem;
+}
+.review-panel [role='search'] {
+  flex-wrap: wrap;
+}
+.review-panel [role='search'] input {
+  flex-basis: 8rem;
+}
+.review-panel li {
+  min-width: 0;
+}
+@media (max-width: 400px) {
+  .review-panel .flex:not(.flex-col) {
+    flex-wrap: wrap;
+  }
+  .review-panel .flex > * {
+    max-width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -38,7 +38,11 @@ export function isDraftable(f: DetectedField): boolean {
 interface Options {
   fields: DetectedField[];
   activeTabGuard: () => Promise<number | null>;
-  applyResolved: (uid: string, value: string, source: 'llm' | 'heuristic' | 'answerBank') => void;
+  applyResolved: (
+    target: DetectedField,
+    value: string,
+    source: 'llm' | 'heuristic' | 'answerBank',
+  ) => boolean;
   onBusyChange: (busy: boolean) => void;
   /** Lives on the shell so `detect` can clear it when the page changes. */
   setAiError: (message: string | null) => void;
@@ -72,6 +76,7 @@ export function useLlmDrafting({
         return 'This one is yours to answer — we never draft or send protected questions.';
       setAiError(null);
 
+      const stale = 'The field changed or the draft was empty. Review your current answer.';
       const fail = (message: string) => {
         setAiError(message);
         return message;
@@ -86,7 +91,7 @@ export function useLlmDrafting({
         ) {
           const years = totalExperienceYears(await getProfile());
           if (years != null) {
-            applyResolved(field.uid, String(Math.round(years)), 'heuristic');
+            if (!applyResolved(field, String(Math.round(years)), 'heuristic')) return stale;
             return null;
           }
         }
@@ -123,7 +128,7 @@ export function useLlmDrafting({
           return fail('The AI request could not be sent.');
         if (!res.text) return fail(res.error ?? 'The AI returned no cover letter.');
         // Clamp to the field's maxLength — ATS textareas are often capped at 1000 chars.
-        applyResolved(field.uid, coerceValueForField(field, res.text), 'llm');
+        if (!applyResolved(field, coerceValueForField(field, res.text), 'llm')) return stale;
         return null;
       }
 
@@ -153,11 +158,14 @@ export function useLlmDrafting({
       if (!res.answer) return fail(res.error ?? 'The AI returned no answer.');
       // coerceValueForField enforces maxLength (and numeric) as a safety net if the LLM
       // ignored the prompt constraints.
-      applyResolved(
-        field.uid,
-        coerceValueForField(field, res.answer),
-        res.source === 'answerBank' ? 'answerBank' : 'llm',
-      );
+      if (
+        !applyResolved(
+          field,
+          coerceValueForField(field, res.answer),
+          res.source === 'answerBank' ? 'answerBank' : 'llm',
+        )
+      )
+        return stale;
       return null;
     },
     [applyResolved, activeTabGuard, setAiError],

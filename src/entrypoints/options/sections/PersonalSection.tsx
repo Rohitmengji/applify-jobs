@@ -15,10 +15,20 @@ export function PersonalSection({ draft, setDraft }: SectionProps) {
     <Section title="Personal" description="To save, enter first name, last name, email and phone.">
       <div className="grid grid-cols-2 gap-3">
         <Field label="First name">
-          <TextInput value={p.firstName} onChange={(v) => setP({ firstName: v })} />
+          <TextInput
+            required
+            autoComplete="given-name"
+            value={p.firstName}
+            onChange={(v) => setP({ firstName: v })}
+          />
         </Field>
         <Field label="Last name">
-          <TextInput value={p.lastName} onChange={(v) => setP({ lastName: v })} />
+          <TextInput
+            required
+            autoComplete="family-name"
+            value={p.lastName}
+            onChange={(v) => setP({ lastName: v })}
+          />
         </Field>
         <Field label="Middle name">
           <TextInput value={p.middleName ?? ''} onChange={(v) => setP({ middleName: v })} />
@@ -27,10 +37,22 @@ export function PersonalSection({ draft, setDraft }: SectionProps) {
           <TextInput value={p.preferredName ?? ''} onChange={(v) => setP({ preferredName: v })} />
         </Field>
         <Field label="Email">
-          <TextInput type="email" value={p.email} onChange={(v) => setP({ email: v })} />
+          <TextInput
+            type="email"
+            required
+            autoComplete="email"
+            value={p.email}
+            onChange={(v) => setP({ email: v })}
+          />
         </Field>
         <Field label="Phone">
-          <TextInput type="tel" value={p.phone} onChange={(v) => setP({ phone: v })} />
+          <TextInput
+            type="tel"
+            required
+            autoComplete="tel"
+            value={p.phone}
+            onChange={(v) => setP({ phone: v })}
+          />
         </Field>
       </div>
 

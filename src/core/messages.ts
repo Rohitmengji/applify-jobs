@@ -18,6 +18,7 @@ export type ToContent =
   | { type: 'PING' };
 
 export interface ResolvedFill {
+  reviewedLabel?: string;
   uid: string;
   value: string;
 }

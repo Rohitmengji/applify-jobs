@@ -40,7 +40,7 @@ export function SalarySection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Salary"
-      description="Your home salary + per-market expectations. When a form asks in a specific currency, the market amount is used instead of a raw conversion."
+      description="Compare your expectations by market. Confirm currency and enter compensation on each application."
     >
       {/* Home salary */}
       <div className="grid grid-cols-2 gap-3">
@@ -101,8 +101,7 @@ export function SalarySection({ draft, setDraft }: SectionProps) {
       <div className="mt-4 rounded-lg border border-slate-700 bg-slate-800/40 p-4">
         <h3 className="text-sm font-semibold text-slate-200 mb-1">Market-Specific Expectations</h3>
         <p className="text-xs text-slate-500 mb-3">
-          Set your expected salary for each overseas market. When a job form asks in that currency,
-          this exact amount is filled -- no conversion math.
+          Save each amount in the currency shown. Check the pay period before sharing it.
         </p>
         <div className="grid grid-cols-1 gap-2">
           {MARKETS.filter((m) => m.currency !== s.currency).map((m) => (
@@ -113,6 +112,7 @@ export function SalarySection({ draft, setDraft }: SectionProps) {
               </span>
               <input
                 type="text"
+                aria-label={'Expected salary in ' + m.currency}
                 value={marketExp[m.currency] ?? ''}
                 onChange={(e) => setMarket(m.currency, e.target.value)}
                 placeholder={
@@ -126,7 +126,7 @@ export function SalarySection({ draft, setDraft }: SectionProps) {
                 }
                 className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500"
               />
-              <span className="text-[10px] text-slate-600">/ {s.period}</span>
+              <span className="text-[10px] text-slate-400">/ {s.period}</span>
             </div>
           ))}
         </div>

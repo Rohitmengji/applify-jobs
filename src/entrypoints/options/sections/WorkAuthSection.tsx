@@ -24,11 +24,11 @@ export function WorkAuthSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Work authorization"
-      description="Answers the common authorization / sponsorship questions — and adapts to the country the question names."
+      description="Keep these details for reference. Answer eligibility and sponsorship questions directly on each application."
     >
       <Field
         label="Countries you can work in without sponsorship"
-        hint={`When a question names a country, the answer is derived from this list. Empty → your home country (${draft.personal.address.country || 'not set'}).`}
+        hint={`List the countries where you can work.`}
       >
         <div className="flex gap-2">
           <div className="flex-1">
@@ -57,6 +57,7 @@ export function WorkAuthSection({ draft, setDraft }: SectionProps) {
             <button
               onClick={() => removeCountry(i)}
               className="text-indigo-400 hover:text-indigo-700"
+              aria-label={'Remove ' + c}
               title="Remove"
             >
               ✕
@@ -64,15 +65,11 @@ export function WorkAuthSection({ draft, setDraft }: SectionProps) {
           </span>
         ))}
         {w.authorizedCountries.length === 0 && (
-          <span className="text-xs text-slate-500">
-            None added — defaults to your home country.
-          </span>
+          <span className="text-xs text-slate-500">No countries added.</span>
         )}
       </div>
 
-      <h3 className="pt-3 text-sm font-semibold text-slate-300">
-        Defaults (used only when a question doesn’t name a country)
-      </h3>
+      <h3 className="pt-3 text-sm font-semibold text-slate-300">Your work status</h3>
       <Toggle
         checked={w.authorizedToWork}
         onChange={(v) => setW({ authorizedToWork: v })}

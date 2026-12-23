@@ -9,7 +9,7 @@ interface VariantOption {
 // whoever wrote them and nobody else.
 const SHORTCUTS: [string, string][] = [
   ['⌘/Ctrl + D', 'Detect fields'],
-  ['⌘/Ctrl + ⇧ + F', 'Review application'],
+  ['⌘/Ctrl + ⇧ + F', 'Open review panel'],
 ];
 
 interface Props {
@@ -37,24 +37,21 @@ export function StatusBar({
 }: Props) {
   const [showShortcuts, setShowShortcuts] = useState(false);
   return (
-    <header className="bg-linear-to-r from-indigo-600 to-purple-600 px-4 py-3 text-white shadow-md">
+    <header className="border-t-2 border-indigo-400 bg-slate-800 px-3 py-3 text-white">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 text-xs font-bold">
-            OC
-          </div>
           <div>
             <div className="text-sm font-semibold leading-tight">OneClick Apply</div>
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-indigo-100">
-              {adapterId ? (
+              {adapterId && adapterId !== 'generic' ? (
                 <span className="rounded-full bg-white/20 px-2 py-0.5">{adapterId}</span>
-              ) : (
-                <span className="rounded-full bg-white/15 px-2 py-0.5">generic</span>
-              )}
-              <span>{count} fields</span>
+              ) : null}
+              <span>
+                {count} {count === 1 ? 'field' : 'fields'}
+              </span>
               {learnedCount > 0 && (
                 <span title="Stored answers across profiles. Manage in Training.">
-                  · 🧠 {learnedCount} learned
+                  · {learnedCount} saved across profiles
                 </span>
               )}
               {completeness != null && completeness < 100 && (
@@ -78,11 +75,11 @@ export function StatusBar({
               value={activeVariantId ?? ''}
               onChange={(e) => onSwitchVariant(e.target.value)}
             >
-              <option value="" className="text-gray-800">
+              <option value="" className="text-slate-100">
                 Default
               </option>
               {variants.map((v) => (
-                <option key={v.id} value={v.id} className="text-gray-800">
+                <option key={v.id} value={v.id} className="text-slate-100">
                   {v.name}
                 </option>
               ))}
@@ -112,7 +109,7 @@ export function StatusBar({
             aria-label="Edit profile"
             className="rounded-lg bg-white/15 px-2.5 py-1.5 text-[11px] font-medium backdrop-blur transition hover:bg-white/25"
           >
-            ⚙
+            Profile
           </button>
         </div>
       </div>

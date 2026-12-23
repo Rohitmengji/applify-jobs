@@ -12,7 +12,7 @@ test('Naukri questions appear after opening a dialog and refresh on a reused edi
       body: `
  <button id="open">Open questions</button><div id="mount"></div>
  <script>document.querySelector('#open').onclick=()=>{
- document.querySelector('#mount').innerHTML='<div role="dialog" class="chatbot"><div id="question">Preferred office schedule</div><div id="answer" contenteditable="plaintext-only" aria-labelledby="question" style="width:300px;height:60px"></div></div>';
+ document.querySelector('#mount').innerHTML='<div role="dialog" class="chatbot"><div id="question">Preferred office schedule</div><div id="answer" contenteditable="plaintext-only" aria-labelledby="question" style="width:300px;height:28px"></div></div>';
  };</script>`,
     }),
   );
@@ -44,12 +44,19 @@ test('Naukri questions appear after opening a dialog and refresh on a reused edi
   expect(reply.results[uid].ok).toBe(true);
   await expect(page.locator('#answer')).toHaveText('Hybrid');
   await page.evaluate(() => {
-    document.querySelector('#question')!.firstChild!.textContent = 'Preferred programming language';
+    document.querySelector('#question')!.textContent = 'Preferred programming language';
     document.querySelector('#answer')!.textContent = '';
   });
   await expect
     .poll(async () => (await detected()).find((f: any) => f.uid === uid)?.signals.label)
     .toBe('Preferred programming language');
+  const stale = await send({
+    type: 'FILL',
+    fields: [{ uid, value: 'Hybrid', reviewedLabel: 'Preferred office schedule' }],
+  });
+  expect(stale.results[uid].ok).toBe(false);
+  expect(stale.results[uid].error).toContain('question changed');
+  await expect(page.locator('#answer')).toHaveText('');
   await page.locator('#answer').fill('JavaScript');
   const redetect = await send({ type: 'DETECT' });
   expect(redetect.fields.find((f: any) => f.uid === uid).existing).toBe(true);

@@ -25,6 +25,7 @@ export function App() {
   // Cover letter is constructed before the session because `detect` clears it, and after
   // the shell because it needs the tab guard — see usePanelShell for why that works.
   const { coverLetter, genCoverLetter, clearCoverLetter } = useCoverLetter({
+    onError: setAiError,
     activeTabGuard: shell.activeTabGuard,
     currentTabId: shell.currentTabId,
     onBusyChange: setBusy,
@@ -52,6 +53,7 @@ export function App() {
     onResumeSaved: session.addResumeOption,
   });
 
+  useEffect(() => dismissTailored(), [session.pageRevision, dismissTailored]);
   const { onDraft, draftAllAnswers, hasDraftable } = useLlmDrafting({
     fields,
     activeTabGuard: shell.activeTabGuard,
@@ -109,25 +111,19 @@ export function App() {
       if (!mod) return;
       switch (e.key.toLowerCase()) {
         case 'd': // Ctrl/Cmd+D → Detect
-          if (!e.shiftKey) {
+          if (!e.shiftKey && !locked) {
             e.preventDefault();
             detect();
-          }
-          break;
-        case 'f': // Ctrl/Cmd+Shift+F → Fill All
-          if (e.shiftKey && !locked && fields.length > 0) {
-            e.preventDefault();
-            fillAll();
           }
           break;
       }
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [detect, fillAll, locked, fields.length]);
+  }, [detect, locked]);
 
   return (
-    <div className="flex h-full flex-col bg-slate-900 text-sm text-slate-100">
+    <div className="review-panel h-full overflow-y-auto bg-slate-900 text-sm text-slate-100">
       <StatusBar
         adapterId={adapterId}
         count={fields.length}
@@ -146,10 +142,7 @@ export function App() {
         onRedetect={detect}
       />
 
-      {/* Scroll region — the field list is the primary content and gets all remaining
-          height. Everything secondary lives in the fixed footer below so the list is never
-          squeezed to a two-row sliver. */}
-      <div className="flex min-h-0 flex-1 flex-col">
+      <main>
         <div className="mx-3 my-2 rounded-lg border border-slate-700 bg-slate-800 p-3 text-xs">
           <label className="flex items-center gap-2 font-medium text-slate-100">
             <input
@@ -158,14 +151,20 @@ export function App() {
               disabled={locked}
               onChange={(e) => void session.toggleRemember(e.target.checked)}
             />
-            Remember my answers on this device
+            <span className="flex-1">Remember my answers on this device</span>
           </label>
-          <p className="mt-1 leading-relaxed text-slate-300">
-            Reuse what you type on detected applications or here for matching questions in this
-            profile. Sensitive questions are skipped. Turn off to pause. Review or delete in
-            Training. With memory enabled, the local tracker also keeps verified answers from each
-            fill.
-          </p>
+          <details className="mt-1 text-slate-300">
+            <summary className="text-indigo-200">
+              {session.rememberEdits
+                ? 'On · Review or forget in Training'
+                : 'Off · How memory works'}
+            </summary>
+            <p className="mt-2">
+              Reuse matching answers from detected applications and panel edits in this profile.
+              Sensitive questions are skipped. The local tracker also keeps verified answers while
+              memory is on. Turning it off pauses reuse without deleting history.
+            </p>
+          </details>
           {session.aiReady &&
             fields.some(
               (f) => !f.value && !f.existing && fillTier(f) === 'input' && f.kind !== 'file',
@@ -179,8 +178,6 @@ export function App() {
               </button>
             )}
         </div>
-        <JobMatchCard analysis={session.jobMatch} loading={busy} onAnalyze={session.analyzeMatch} />
-
         <WizardBanners
           status={wizard.status}
           crossStep={wizard.crossStep}
@@ -205,15 +202,24 @@ export function App() {
             Transient messages (undo result, save confirmation, tab switch) used to replace
             the whole review table, hiding every field at the moment the user needed to
             check them. */}
-        {notice && fields.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-gray-400">
+        {busy && !fields.length ? (
+          <p role="status" className="p-6 text-center">
+            Looking for application fields…
+          </p>
+        ) : notice && fields.length === 0 ? (
+          <div
+            role="status"
+            className="mx-3 my-5 rounded-lg border border-slate-700 p-4 text-sm leading-relaxed text-slate-200"
+          >
             {notice}
           </div>
         ) : (
           <>
             {notice && (
               <div className="mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-[11px] text-slate-300">
-                <span className="flex-1">{notice}</span>
+                <span role="status" className="flex-1">
+                  {notice}
+                </span>
                 <button
                   onClick={() => setNotice(null)}
                   aria-label="Dismiss message"
@@ -224,6 +230,18 @@ export function App() {
               </div>
             )}
             <ReviewTable
+              aiReady={session.aiReady}
+              resumePicker={
+                target && session.resumeOptions.length
+                  ? {
+                      field: target,
+                      options: session.resumeOptions,
+                      selected: session.selectedResumeId,
+                      onSelect: session.setSelectedResumeId,
+                      disabled: locked,
+                    }
+                  : undefined
+              }
               fields={fields}
               filledMap={filledMap}
               threshold={session.threshold}
@@ -236,12 +254,18 @@ export function App() {
             />
           </>
         )}
-      </div>
+      </main>
+      <div className="border-t border-slate-700">
+        {fields.length > 0 && (
+          <JobMatchCard
+            analysis={session.jobMatch}
+            loading={busy}
+            onAnalyze={session.analyzeMatch}
+          />
+        )}
 
-      {/* Footer — pinned. Secondary tools collapse into one drawer so the field list keeps
-          the vertical space; the primary Fill action always sits at the bottom edge. */}
-      <div className="flex shrink-0 flex-col border-t border-slate-700/60 bg-slate-900">
         <AiToolsDrawer
+          key={session.pageRevision}
           open={showTools}
           onToggle={() => setShowTools((v) => !v)}
           aiReady={session.aiReady}
@@ -282,7 +306,9 @@ export function App() {
         {/* Outcome of the last AI draft — success count or the actual reason it failed. */}
         {aiError && (
           <div className="mx-3 mt-2 flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-950/40 px-3 py-2 text-[11px] text-amber-200">
-            <span className="flex-1">{aiError}</span>
+            <span role="status" className="flex-1">
+              {aiError}
+            </span>
             <button
               onClick={() => setAiError(null)}
               className="shrink-0 text-amber-400 hover:text-amber-200"
@@ -301,34 +327,27 @@ export function App() {
           pendingSubmit={session.pendingSubmit}
           submitted={session.submitted}
           onConfirmSubmitted={() => void session.confirmSubmitted()}
-          resumeOptions={target ? session.resumeOptions : []}
-          destination={target?.signals.label || target?.signals.name || 'Résumé'}
-          selectedResumeId={session.selectedResumeId}
-          onSelectResume={session.setSelectedResumeId}
         />
-
-        <FillButton
-          busy={locked}
-          hasFields={plan.fill > 0 || !!(target && session.selectedResumeId)}
-          multiStep={multiStep}
-          canUndo={session.canUndo}
-
-          onFill={fillAll}
-          onUndo={session.undoLastFill}
-        />
-
-        {/* Fixed trust statement (§10) — the guardrails are real, but they live in a README
-            nobody re-reads at application #47. Never varies by site or session. */}
-        <p className="px-3 pb-2 pt-1 text-[9px] leading-snug text-slate-500">
-          You review each page and submit the application yourself.{' '}
-          <button
-            onClick={() => chrome.runtime.openOptionsPage()}
-            className="underline hover:text-slate-300"
-          >
-            See everything it knows about you →
-          </button>
-        </p>
       </div>
+      {(fields.length > 0 || session.canUndo) && (
+        <footer className="sticky bottom-0 border-t border-slate-700 bg-slate-900">
+          <FillButton
+            busy={locked}
+            hasFields={plan.fill > 0 || !!(target && session.selectedResumeId)}
+            multiStep={multiStep}
+            canUndo={session.canUndo}
+
+            onFill={fillAll}
+            onUndo={session.undoLastFill}
+          />
+
+          {!multiStep && (
+            <p className="px-3 pb-2 text-center text-xs text-slate-300">
+              Review and submit on the job site.
+            </p>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

@@ -29,7 +29,7 @@ export function AnswerBankSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Answer bank"
-      description="Reusable answers to recurring free-text questions. Matched fuzzily against field labels before any AI draft."
+      description="Reusable answers to recurring free-text questions. Review suggested matches and edit them before filling."
     >
       {draft.answerBank.map((r) => (
         <RowCard key={r.id} onRemove={() => remove(r.id)}>

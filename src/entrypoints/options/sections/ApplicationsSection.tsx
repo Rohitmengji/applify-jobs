@@ -52,8 +52,15 @@ export function ApplicationsSection() {
   const [editingNotes, setEditingNotes] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
 
+  const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading');
   const load = useCallback(async () => {
-    setApps(await getApplications());
+    setState('loading');
+    try {
+      setApps(await getApplications());
+      setState('ready');
+    } catch {
+      setState('error');
+    }
   }, []);
 
   useEffect(() => {
@@ -68,6 +75,7 @@ export function ApplicationsSection() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!confirm('Remove this application and its notes from the local tracker?')) return;
     await deleteApplication(id);
     await load();
   };
@@ -89,6 +97,13 @@ export function ApplicationsSection() {
     URL.revokeObjectURL(url);
   };
 
+  if (state === 'loading') return <p role="status">Loading applications…</p>;
+  if (state === 'error')
+    return (
+      <div role="alert">
+        Could not load your tracker. <Button onClick={load}>Retry</Button>
+      </div>
+    );
   // Stats for the header
   const counts = STATUS_OPTIONS.reduce(
     (acc, s) => {
@@ -121,12 +136,14 @@ export function ApplicationsSection() {
       <div className="flex items-center gap-3 mb-4">
         <div className="flex rounded border border-slate-600 overflow-hidden">
           <button
+            aria-pressed={view === 'board'}
             onClick={() => setView('board')}
             className={`px-2.5 py-1 text-xs ${view === 'board' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-slate-700'}`}
           >
             Board
           </button>
           <button
+            aria-pressed={view === 'list'}
             onClick={() => setView('list')}
             className={`px-2.5 py-1 text-xs ${view === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-slate-700'}`}
           >
@@ -135,6 +152,7 @@ export function ApplicationsSection() {
         </div>
         {view === 'list' && (
           <select
+            aria-label="Filter applications by status"
             value={filter}
             onChange={(e) => setFilter(e.target.value as ApplicationStatus | '')}
             className="rounded border border-slate-600 px-2 py-1 text-sm"
@@ -151,15 +169,18 @@ export function ApplicationsSection() {
           {view === 'list' ? `${filtered.length} shown` : `${apps.length} total`}
         </span>
         <div className="flex-1" />
-        <Button variant="ghost" onClick={exportCSV}>
+        <Button variant="ghost" disabled={!apps.length} onClick={exportCSV}>
           Export CSV
         </Button>
       </div>
 
       {apps.length === 0 ? (
         <p className="text-sm text-slate-500 py-8 text-center">
-          No applications yet. Fill a job form and it&apos;ll be logged here automatically.
+          No applications yet. After filling, check the form and submit it yourself. Use “I
+          submitted this application” to update its status.
         </p>
+      ) : view === 'list' && !filtered.length ? (
+        <p role="status">No applications match. Select All statuses to see the full list.</p>
       ) : view === 'board' ? (
         /* Kanban Board */
         <div className="flex gap-2 overflow-x-auto pb-2" style={{ minHeight: '300px' }}>
@@ -211,6 +232,7 @@ export function ApplicationsSection() {
                       )}
                       <div className="flex items-center gap-1 mt-1.5">
                         <select
+                          aria-label={'Status for ' + app.url}
                           value={app.status}
                           onChange={(e) =>
                             handleStatusChange(app.id, e.target.value as ApplicationStatus)
@@ -229,6 +251,7 @@ export function ApplicationsSection() {
                             setNotesDraft(app.notes);
                           }}
                           className="text-[9px] text-slate-500 hover:text-indigo-400"
+                          aria-label="Edit notes"
                           title="Edit notes"
                         >
                           ✎
@@ -266,6 +289,7 @@ export function ApplicationsSection() {
                 )}
               </div>
               <select
+                aria-label={'Status for ' + app.url}
                 value={app.status}
                 onChange={(e) => handleStatusChange(app.id, e.target.value as ApplicationStatus)}
                 className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[app.status]}`}
@@ -282,6 +306,7 @@ export function ApplicationsSection() {
                   setNotesDraft(app.notes);
                 }}
                 className="text-xs text-slate-500 hover:text-indigo-400 shrink-0"
+                aria-label="Edit notes"
                 title="Notes"
               >
                 ✎
@@ -290,13 +315,14 @@ export function ApplicationsSection() {
                 href={app.url}
                 target="_blank"
                 rel="noopener"
-                className="text-xs text-indigo-600 hover:underline shrink-0"
+                className="text-xs text-indigo-300 hover:underline shrink-0"
               >
                 Open
               </a>
               <button
                 onClick={() => handleDelete(app.id)}
                 className="text-xs text-red-500 hover:text-red-700 shrink-0"
+                aria-label="Remove from tracker"
                 title="Delete"
               >
                 ✕
@@ -308,10 +334,18 @@ export function ApplicationsSection() {
 
       {/* Notes editor modal */}
       {editingNotes && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-slate-800 rounded-lg p-4 w-96 border border-slate-600">
+        <dialog
+          aria-label="Edit notes"
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          onCancel={() => setEditingNotes(null)}
+          className="m-auto rounded-lg bg-slate-800 text-slate-100 backdrop:bg-black/60"
+        >
+          <div className="bg-slate-800 rounded-lg p-4 w-96 max-w-full border border-slate-600">
             <h4 className="text-sm font-medium text-slate-200 mb-2">Edit Notes</h4>
             <textarea
+              aria-label="Application notes"
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
               rows={4}
@@ -333,7 +367,7 @@ export function ApplicationsSection() {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </Section>
   );

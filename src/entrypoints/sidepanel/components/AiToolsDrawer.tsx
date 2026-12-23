@@ -117,7 +117,7 @@ export function AiToolsDrawer({
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="flex items-center justify-between px-3 py-1.5 text-[11px] font-medium text-slate-400 transition hover:text-slate-200"
+        className="flex w-full items-center justify-between px-3 py-2.5 text-[11px] font-medium text-slate-400 transition hover:text-slate-200"
       >
         <span>🧰 AI tools &amp; extras</span>
         <span aria-hidden className="text-[9px]">
@@ -125,17 +125,17 @@ export function AiToolsDrawer({
         </span>
       </button>
 
-      <div className={open ? 'max-h-[45vh] overflow-y-auto' : 'hidden'}>
+      <div className={open ? 'pb-2' : 'hidden'}>
         {/* Ask AI — paste any question, get an answer to copy */}
-        <AskAI />
+        {aiReady && <AskAI />}
 
         {/* AI not configured — tell the user why the AI actions are missing instead of
             letting the buttons fail silently later (Track 3). */}
         {!aiReady && (
           <div className="mx-3 mt-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-[11px] text-slate-300">
-            <span className="font-medium text-slate-100">AI features are off.</span> Add an OpenAI,
-            Anthropic, or Google Gemini API key in Settings — or configure a local Ollama endpoint —
-            to unlock cover letters, “Draft All Answers,” and Ask AI.
+            <span className="font-medium text-slate-100">AI features are off.</span> Enable AI
+            assist and save your profile in Settings. Add a provider key or choose local Ollama,
+            then test the connection.
           </div>
         )}
 

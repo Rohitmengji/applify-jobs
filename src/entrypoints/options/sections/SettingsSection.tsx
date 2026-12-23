@@ -101,7 +101,20 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     model: string;
     error?: string;
   } | null>(null);
+  useEffect(() => {
+    setTestResult(null);
+  }, [apiKey, provider, baseUrl, model, modelCheap]);
   const runTest = async () => {
+    if (!apiKey.trim() && provider !== 'ollama') {
+      setTestResult({
+        ok: false,
+        provider: provider || 'Auto',
+        model: model || 'Default',
+        error:
+          'Add an API key above or choose local Ollama. You can fill from your profile without AI.',
+      });
+      return;
+    }
     setTesting(true);
     setTestResult(null);
     try {
@@ -425,21 +438,21 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
 
       <h3 className="pt-2 text-sm font-semibold text-slate-300">Site access</h3>
       <p className="text-xs text-slate-500">
-        By default the extension only runs on well-known ATS domains (Greenhouse, Lever, Workday,
-        Ashby, iCIMS, and ≈30 others). Clicking the toolbar icon on any other site grants one-time
-        access via <code className="px-1 rounded bg-slate-800">activeTab</code>. Enable the toggle
-        below to auto-run on every career site — useful for self-hosted or custom career pages.
+        Known job sites are supported by default. On other career pages, click the extension icon
+        for temporary access. Only enable broader access if you want automatic detection on other
+        sites.
       </p>
       <Toggle
         checked={broadAccess}
         onChange={() => void toggleBroadAccess()}
-        label="Enable on all websites (auto-run everywhere)"
+        label="Allow detection on all supported websites"
       />
 
-      <h3 className="pt-2 text-sm font-semibold text-slate-300">Learning engine</h3>
+      <h3 className="pt-2 text-sm font-semibold text-slate-300">Remembered answers</h3>
       <p className="text-xs text-slate-500">
-        When you fill or correct a field the engine didn’t know, it remembers it (by the field’s
-        label + type) and auto-fills that field on future forms. Stored locally only.
+        Turn on “Remember my answers” in the panel to reuse matching answers in this profile. Turn
+        it off to pause. Review individual answers in Training. These totals and cleanup controls
+        cover this browser.
       </p>
       <div className="flex items-center gap-3">
         <span className="text-sm text-slate-400">{learnedCount} fields remembered</span>

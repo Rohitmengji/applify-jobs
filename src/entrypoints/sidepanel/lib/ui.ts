@@ -40,22 +40,22 @@ export function fillTier(f: DetectedField, threshold = 0.6): FillTier {
 export const TIER_BADGE: Record<FillTier, { label: string; full: string; cls: string }> = {
   ok: {
     label: 'Ready',
-    full: 'Filled from your profile.',
+    full: 'Ready to fill after review.',
     cls: 'bg-green-900/50 text-green-300',
   },
   check: {
     label: 'Check',
-    full: 'Filled, but worth a look before you submit.',
+    full: 'Check this suggestion before filling.',
     cls: 'bg-amber-900/50 text-amber-300',
   },
   input: {
     label: 'Needs you',
-    full: "Couldn't work this one out — please answer it.",
+    full: 'Review or enter your answer before filling.',
     cls: 'bg-red-900/50 text-red-300',
   },
   sensitive: {
     label: '🔒 Yours',
-    full: 'Left blank on purpose — this one is yours to answer.',
+    full: 'Answer this directly on the application.',
     cls: 'bg-slate-700 text-slate-300',
   },
 };

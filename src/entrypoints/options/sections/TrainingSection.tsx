@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Section, Button, type SectionProps } from '../components/ui';
+import { getActiveVariantId } from '@/core/storage/profileVariants';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import {
   exportLearned,
@@ -779,7 +780,11 @@ const COMMON_QUESTIONS: { id: string; question: string; hint: string; kind: stri
   },
 ].filter((q) => !isSensitiveLabel(q.question));
 
-export function TrainingSection({ draft, setDraft }: SectionProps) {
+export function TrainingSection({ draft, setDraft, profileId }: SectionProps) {
+  const [query, setQuery] = useState('');
+  const matching = COMMON_QUESTIONS.filter((q) =>
+    (q.question + ' ' + q.hint).toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [saveStatus, setSaveStatus] = useState('');
@@ -822,6 +827,10 @@ export function TrainingSection({ draft, setDraft }: SectionProps) {
   const saveAll = async () => {
     setSaving(true);
     try {
+      if ((await getActiveVariantId()) !== profileId) {
+        setSaveStatus('Profile changed. Reopen the correct profile before saving answers.');
+        return;
+      }
       const profile = await getProfile();
       const newBank = [...draft.answerBank];
       const valid = ProfileSchema.safeParse({ ...profile, answerBank: newBank });
@@ -845,7 +854,7 @@ export function TrainingSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Training"
-      description={`Save reusable answers for matching questions in this profile. (${answeredCount}/${COMMON_QUESTIONS.length} answered)`}
+      description={`Save reusable answers for matching questions in this profile. Clear an answer and save again to remove it.`}
     >
       <div className="mb-3 flex items-center gap-3">
         <p role="status">{saveStatus}</p>
@@ -857,8 +866,19 @@ export function TrainingSection({ draft, setDraft }: SectionProps) {
         </span>
       </div>
 
-      <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-2">
-        {COMMON_QUESTIONS.map((q) => (
+      <input
+        type="search"
+        aria-label="Find common questions"
+        placeholder="Search common questions"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        className="w-full rounded-lg border border-slate-600 p-2 text-sm"
+      />
+      {!matching.length && (
+        <p role="status">No common questions match. Try another word or clear the search.</p>
+      )}
+      <div className="space-y-4 max-h-[50vh] overflow-y-auto p-1">
+        {matching.map((q) => (
           <div key={q.id} className="rounded-lg border border-slate-600 p-3">
             <label htmlFor={q.id} className="block text-xs font-medium text-slate-200 mb-1">
               {q.question}
@@ -890,13 +910,18 @@ export function TrainingSection({ draft, setDraft }: SectionProps) {
       {/* Live viewer for entries learned from real sidebar edits — not the curated
           COMMON_QUESTIONS above. Every time the user types an answer into a field via
           the side panel, it lands here and auto-fills on future forms. */}
-      <LearnedEntriesViewer />
+      <p className="text-sm text-slate-300">
+        Answers remembered on this device are separate from your answer bank. Forgetting them leaves
+        existing form entries and tracker history unchanged.
+      </p>
+      <LearnedEntriesViewer profileId={profileId} />
 
       {/* Export/Import learned data */}
       <div className="mt-6 rounded-lg border border-dashed border-slate-600 p-4">
         <h3 className="mb-1 text-sm font-semibold text-slate-300">Learned Data</h3>
         <p className="mb-3 text-xs text-slate-500">
-          Export your learned answers to transfer to another device, or import a backup.
+          Export remembered answers from all profiles on this device or import a backup. Keep the
+          file private.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -972,7 +997,7 @@ const COLUMNS: { id: SortColumn; label: string; className?: string }[] = [
 // specific answer, and "forget all shown" still operates on the whole filtered set.
 const RENDER_CAP = 200;
 
-function LearnedEntriesViewer() {
+function LearnedEntriesViewer({ profileId }: { profileId?: string | null }) {
   const [rows, setRows] = useState<DisplayRow[] | null>(null);
   const [filter, setFilter] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'ats'>('all');
@@ -987,24 +1012,37 @@ function LearnedEntriesViewer() {
   const [editValue, setEditValue] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     const [map, profile] = await Promise.all([getLearned(), getProfile()]);
-    const list: DisplayRow[] = Object.entries(map).map(([scopeKey, entry]) => {
-      const [adapterId, fingerprint] = scopeKey.split('::');
-      const [kind, ...labelParts] = (fingerprint ?? '').split('|');
-      return {
-        scopeKey,
-        adapterId: adapterId || GLOBAL_SCOPE,
-        kind: kind ?? '',
-        label: labelParts.join('|'),
-        entry,
-        redundant: isRedundantLearned(scopeKey, entry, profile),
-      };
-    });
+    const prefix = 'manual/' + (profileId ?? 'default');
+    const list: DisplayRow[] = Object.entries(map)
+      .filter(
+        ([key]) =>
+          !key.startsWith('manual/') ||
+          key.startsWith(prefix + '::') ||
+          key.startsWith(prefix + '@'),
+      )
+      .map(([scopeKey, entry]) => {
+        const [adapterId, fingerprint] = scopeKey.split('::');
+        const [kind, ...labelParts] = (fingerprint ?? '').split('|');
+        return {
+          scopeKey,
+          adapterId:
+            adapterId === prefix
+              ? 'This profile'
+              : adapterId.startsWith(prefix + '@')
+                ? 'This profile · one posting'
+                : adapterId || GLOBAL_SCOPE,
+          kind: kind ?? '',
+          label: labelParts.join('|'),
+          entry,
+          redundant: isRedundantLearned(scopeKey, entry, profile),
+        };
+      });
     // Newest first; then by uses desc.
     list.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt || b.entry.uses - a.entry.uses);
     setRows(list);
-  };
+  }, [profileId]);
 
   useEffect(() => {
     void reload();
@@ -1018,9 +1056,9 @@ function LearnedEntriesViewer() {
     };
     chrome.storage.onChanged.addListener(listener);
     return () => chrome.storage.onChanged.removeListener(listener);
-  }, []);
+  }, [reload]);
 
-  if (rows === null) return null;
+  if (rows === null) return <p role="status">Loading remembered answers…</p>;
 
   const sites = [...new Set(rows.map((r) => r.adapterId))].sort();
 
@@ -1101,6 +1139,7 @@ function LearnedEntriesViewer() {
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
           type="text"
+          aria-label="Search remembered answers"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter by question, answer, or site…"

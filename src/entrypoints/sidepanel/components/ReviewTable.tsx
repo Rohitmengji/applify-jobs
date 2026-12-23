@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { DetectedField } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
-import { FieldRow } from './FieldRow';
+import { FieldRow, type ResumePicker } from './FieldRow';
 import { needsReview, questionText } from '../lib/ui';
 import { findTopAnswers } from '@/core/llm/answerBank';
 
 interface Props {
+  aiReady: boolean;
+  resumePicker?: ResumePicker;
   fields: DetectedField[];
   filledMap: Record<string, { ok: boolean; error?: string }>;
   threshold: number;
@@ -18,6 +20,8 @@ interface Props {
 }
 
 export function ReviewTable({
+  aiReady,
+  resumePicker,
   fields,
   filledMap,
   threshold,
@@ -38,7 +42,7 @@ export function ReviewTable({
         <div className="text-4xl mb-3">📋</div>
         <div className="text-sm font-medium text-slate-300 mb-1">No fields detected</div>
         <div className="text-xs text-slate-500 max-w-50">
-          Navigate to a job application page, then click Detect to find form fields.
+          Open the application or its questions. If they don’t appear here, choose Detect.
         </div>
       </div>
     );
@@ -48,12 +52,16 @@ export function ReviewTable({
   // low-confidence one, even though its mapping was fine — so it sorts, counts and filters
   // with them. Otherwise "3 need attention" points at rows the ⚠ filter hides.
   const needsAttention = (f: DetectedField) =>
-    (onlyReview && focused === f.uid) ||
-    needsReview(f, threshold) ||
+    (focused === f.uid && f.source === 'manual') ||
+    (needsReview(f, threshold) && !(resumePicker?.selected && resumePicker.field === f)) ||
     filledMap[f.uid]?.ok === false;
 
   // Needs-review rows float to the top (using the user's configured threshold, #19).
-  const sorted = [...fields].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
+  const sorted = [...fields].sort(
+    (a, b) =>
+      Number(a.kind === 'file') - Number(b.kind === 'file') ||
+      Number(needsAttention(b)) - Number(needsAttention(a)),
+  );
   const reviewCount = fields.filter(needsAttention).length;
 
   const displayed = sorted.filter((f) => {
@@ -71,7 +79,7 @@ export function ReviewTable({
   });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex flex-col">
       {/* Filter bar */}
       <div className="mx-3 mt-2 flex shrink-0 items-center gap-2" role="search">
         <label htmlFor="oca-field-filter" className="sr-only">
@@ -85,7 +93,7 @@ export function ReviewTable({
           placeholder="Filter fields…"
           className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
         />
-        {reviewCount > 0 && (
+        {(reviewCount > 0 || onlyReview) && (
           <button
             type="button"
             onClick={() => setOnlyReview(!onlyReview)}
@@ -97,21 +105,26 @@ export function ReviewTable({
                 : 'bg-slate-800 text-slate-400 border border-slate-600 hover:bg-amber-900/30'
             }`}
           >
-            {onlyReview ? `⚠ ${reviewCount}` : `⚠ ${reviewCount}`}
+            {onlyReview ? 'Show all' : 'Review ' + reviewCount}
           </button>
         )}
       </div>
-      {reviewCount > 0 && !onlyReview && (
-        <div
-          className="mx-3 mt-1.5 shrink-0 rounded-md bg-amber-950/50 border border-amber-600/40 px-2 py-1 text-[10px] text-amber-300"
-          role="status"
-        >
-          <span className="font-bold">{reviewCount}</span> field{reviewCount > 1 ? 's' : ''} need
-          review
+      {!displayed.length && (
+        <div role="status" className="p-3 text-sm">
+          No fields match.{' '}
+          <button
+            className="text-indigo-300 underline"
+            onClick={() => {
+              setOnlyReview(false);
+              setFilter('');
+            }}
+          >
+            Clear filters
+          </button>
         </div>
       )}
       <ul
-        className="min-h-0 flex-1 overflow-y-auto mt-1"
+        className="mt-1"
         role="list"
         onFocus={(e) =>
           setFocused(
@@ -134,8 +147,10 @@ export function ReviewTable({
           const suggestions = isFreeText && label ? findTopAnswers(label, answerBank) : [];
           return (
             <FieldRow
-              key={f.uid}
+              key={JSON.stringify([f.uid, f.kind, f.signals])}
+              aiReady={aiReady}
               field={f}
+              resumePicker={resumePicker?.field === f ? resumePicker : undefined}
               threshold={threshold}
               filled={filledMap[f.uid]?.ok}
               error={filledMap[f.uid]?.error}

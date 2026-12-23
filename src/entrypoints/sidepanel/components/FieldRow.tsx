@@ -23,7 +23,17 @@ const PROVENANCE_FALLBACK: Record<FillSource, string> = {
   none: 'Nothing matched this field — it’s yours to answer.',
 };
 
+export interface ResumePicker {
+  field: DetectedField;
+  options: { id: string; label: string }[];
+  selected?: string;
+  onSelect: (id: string) => void;
+  disabled: boolean;
+}
+
 interface Props {
+  resumePicker?: ResumePicker;
+  aiReady: boolean;
   field: DetectedField;
   threshold?: number;
   filled?: boolean;
@@ -43,6 +53,8 @@ interface Props {
 const TRUTHY = ['yes', 'true', '1', 'on'];
 
 export function FieldRow({
+  aiReady,
+  resumePicker,
   field,
   threshold,
   filled,
@@ -101,6 +113,7 @@ export function FieldRow({
   // Sensitive questions are excluded outright: we leave them blank, so offering to draft
   // one would both contradict that and ship a protected-class question to a third party.
   const isFreeText =
+    aiReady &&
     tierName !== 'sensitive' &&
     questionText(field).length >= 10 &&
     (field.mappedKey === 'freeText' ||
@@ -124,7 +137,7 @@ export function FieldRow({
       <div className="flex items-start justify-between gap-2">
         <span
           id={`oca-field-label-${field.uid}`}
-          className="line-clamp-2 text-[13px] font-medium leading-snug text-slate-100"
+          className="text-[13px] font-medium leading-snug text-slate-100"
           title={fieldLabel(field)}
         >
           {fieldLabel(field)}
@@ -145,7 +158,13 @@ export function FieldRow({
             aria-label={field.existing ? 'Already on the page' : tier.full}
             title={field.existing ? 'Already on the page' : tier.full}
           >
-            {field.existing ? 'On page' : field.source === 'learned' ? 'Remembered' : tier.label}
+            {field.existing
+              ? 'On page'
+              : resumePicker?.selected
+                ? 'Selected'
+                : field.source === 'learned'
+                  ? 'Remembered'
+                  : tier.label}
           </span>
           <button
             onClick={() => setShowWhy((v) => !v)}
@@ -199,15 +218,40 @@ export function FieldRow({
                 className="text-xs text-indigo-300 underline"
                 onClick={() => onChange(field.uid, field.value!)}
               >
-                Use this suggestion
+                Review facts, then use this suggestion
               </button>
             )}
-            <ValueEditor
-              field={field}
-              labelId={`oca-field-label-${field.uid}`}
-              onChange={onChange}
-              onCommit={commitWithFeedback}
-            />
+            {resumePicker ? (
+              <label className="grid gap-1 text-xs text-slate-300">
+                <span className="sr-only">Attach to {fieldLabel(field)}</span>
+                <select
+                  value={resumePicker.selected ?? ''}
+                  disabled={resumePicker.disabled}
+                  onChange={(e) => resumePicker.onSelect(e.target.value)}
+                  className="w-full rounded border border-slate-600 p-2 text-sm"
+                >
+                  <option value="">Do not attach</option>
+                  {resumePicker.options.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                {resumePicker.selected && (
+                  <span>
+                    Attach on fill ·{' '}
+                    {resumePicker.options.find((r) => r.id === resumePicker.selected)?.label}
+                  </span>
+                )}
+              </label>
+            ) : (
+              <ValueEditor
+                field={field}
+                labelId={`oca-field-label-${field.uid}`}
+                onChange={onChange}
+                onCommit={commitWithFeedback}
+              />
+            )}
 
             {justLearned && (
               <span
@@ -228,7 +272,7 @@ export function FieldRow({
                 {drafting ? '⏳ Generating…' : '✨ Generate Cover Letter from Job Description'}
               </button>
             )}
-            {isFreeText && !isCoverLetter && (
+            {isFreeText && !isCoverLetter && !field.value && (
               <button
                 onClick={draft}
                 disabled={drafting}
@@ -335,7 +379,7 @@ function ValueEditor({
         aria-labelledby={labelId}
         className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[12px] text-slate-400"
       >
-        Choose a file on the page or use the résumé picker below if available.
+        Choose this file directly on the application.
       </div>
     );
   }

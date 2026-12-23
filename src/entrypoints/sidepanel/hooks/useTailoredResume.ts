@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import type { DetectedField } from '@/core/types';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import { getFile, putBlob } from '@/core/storage/blobStore';
@@ -30,6 +30,7 @@ export function useTailoredResume({
   onNotice,
   onResumeSaved,
 }: Options) {
+  const revision = useRef(0);
   const [tailored, setTailored] = useState<{ text: string; file: File } | null>(null);
   const [tailorBusy, setTailorBusy] = useState(false);
 
@@ -37,6 +38,7 @@ export function useTailoredResume({
     setTailorBusy(true);
     setTailored(null);
     onNotice(null);
+    const run = revision.current;
     try {
       const tabId = await activeTabGuard();
       if (tabId == null) return;
@@ -89,8 +91,11 @@ export function useTailoredResume({
       const base = (profile.personal.firstName || 'resume').toLowerCase();
       const co = (jobInfo.company || 'tailored').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
       const file = renderResumePdf(t, `${base}-${co}.pdf`);
-      if (currentTabId() !== tabId) return; // user switched tabs while we worked
+      if (run !== revision.current || currentTabId() !== tabId) return; // user switched tabs while we worked
       setTailored({ text: tailoredToPlainText(t), file });
+    } catch {
+      if (run === revision.current)
+        onNotice('Could not prepare the résumé. Check Documents and AI settings, then try again.');
     } finally {
       setTailorBusy(false);
     }
@@ -157,6 +162,9 @@ export function useTailoredResume({
     downloadTailored,
     attachTailored,
     saveTailoredToResumes,
-    dismissTailored: useCallback(() => setTailored(null), []),
+    dismissTailored: useCallback(() => {
+      revision.current++;
+      setTailored(null);
+    }, []),
   };
 }

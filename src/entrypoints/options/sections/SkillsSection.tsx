@@ -26,6 +26,7 @@ export function SkillsSection({ draft, setDraft }: SectionProps) {
       <div className="flex gap-2">
         <div className="flex-1">
           <TextInput
+            aria-label="Skills to add"
             value={text}
             onChange={setText}
             placeholder="React, TypeScript, Node.js"
@@ -49,6 +50,7 @@ export function SkillsSection({ draft, setDraft }: SectionProps) {
             <button
               onClick={() => remove(i)}
               className="text-indigo-400 hover:text-indigo-700"
+              aria-label={'Remove ' + skill}
               title="Remove"
             >
               ✕

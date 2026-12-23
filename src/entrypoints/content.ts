@@ -48,7 +48,7 @@ export default defineContentScript({
     function waitForFormElements(timeoutMs: number): Promise<boolean> {
       return new Promise((resolve) => {
         const FORM_SEL =
-          'input:not([type=hidden]), textarea, select, [role=combobox], [contenteditable=true]';
+          'input:not([type=hidden]), textarea, select, [role=combobox], [contenteditable]:not([contenteditable=false])';
         // Already present?
         if (document.querySelector(FORM_SEL)) {
           resolve(true);
@@ -199,7 +199,9 @@ export default defineContentScript({
               ) {
                 const file = fileFromB64(msg.b64, msg.filename, msg.mime);
                 attachFile(el, file);
-                ok = el.files?.[0]?.name === file.name;
+                await new Promise((resolve) => setTimeout(resolve, 350));
+                const retained = el.files?.[0];
+                ok = el.isConnected && retained?.name === file.name && retained.size === file.size;
               }
               sendResponse({ type: 'FIELD_FILLED', uid: msg.uid, ok } satisfies FromContent);
               break;
@@ -326,22 +328,36 @@ async function fillMany(
 ) {
   const results: Record<string, { ok: boolean; error?: string }> = {};
   const snapshot: { field: DetectedField; before: string }[] = [];
-  for (const { uid, value } of resolved) {
+  for (const { uid, value, reviewedLabel } of resolved) {
     const f = fields.find((x) => x.uid === uid);
     const el = fieldElement(uid);
-    results[uid] = { ok: false, error: 'Skipped. Check this field on the page.' };
+    results[uid] = {
+      ok: false,
+      error: 'This field is unavailable or needs your input. Check it on the page.',
+    };
     if (
       !el ||
       !f ||
       url !== location.href ||
+      (reviewedLabel !== undefined && f.signals.label !== reviewedLabel) ||
+      (el.closest('[class*=chatbot i]') &&
+        f.kind !== 'radio-group' &&
+        extractSignals(el).label !== f.signals.label)
+    ) {
+      results[uid] = { ok: false, error: 'The question changed. Detect again before filling.' };
+      continue;
+    }
+    if (f.existing || hasExistingValue(el)) {
+      results[uid] = { ok: false, error: 'An answer is already on the page. Review it there.' };
+      continue;
+    }
+    if (
       f.kind === 'file' ||
-      f.existing ||
       excluded(f) ||
       !value?.trim() ||
       el.matches(
         'button[type=submit],form button:not([type]),input[type=submit],input[type=image]',
       ) ||
-      hasExistingValue(el) ||
       excluded({ ...f, signals: extractSignals(el) })
     )
       continue;

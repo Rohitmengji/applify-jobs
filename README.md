@@ -2,6 +2,12 @@
 
 **A Chrome extension for reviewing and filling job applications.**
 
+## Version 0.5.0
+
+Start with **Personal** or **Documents**. In a narrow window, use the section menu below the profile name. Select **Save profile** to keep edits. Use **Import or export** for profile JSON or extraction from your stored PDF. A JSON import opens for review before saving. It does not back up uploaded files, remembered answers, history or API credentials.
+
+See the [UI review and verification checklist](docs/UI_UX_AUDIT.md) for browser coverage and limitations.
+
 ## Apply with fewer repeated answers
 
 Open the extension on a job application. Review the suggested values, choose a résumé if the panel identifies one clear upload destination, then select **Fill reviewed fields**. The applicant handles consent, personal disclosures, salary, work authorization, step changes and submission. Use **Undo last fill** to revert supported controls. Check uploads on the page.

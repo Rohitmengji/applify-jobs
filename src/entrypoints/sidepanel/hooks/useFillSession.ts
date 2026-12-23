@@ -29,6 +29,22 @@ import { recordFillOutcome, type PendingSubmit } from '../lib/fillRecord';
 import { useWizard } from './useWizard';
 import type { PanelShell } from './usePanelShell';
 
+function preserveEdits(previous: DetectedField[], incoming: DetectedField[]) {
+  const manual = new Map(previous.filter((f) => f.source === 'manual').map((f) => [f.uid, f]));
+  return incoming.map((f) => {
+    const old = manual.get(f.uid);
+    if (
+      !old ||
+      f.existing ||
+      excluded(f) ||
+      f.kind !== old.kind ||
+      (f.frameId ?? 0) !== (old.frameId ?? 0) ||
+      JSON.stringify(old.signals) !== JSON.stringify(f.signals)
+    )
+      return f;
+    return { ...f, source: 'manual' as const, value: old.value, confidence: 1 };
+  });
+}
 export type FilledMap = Record<string, { ok: boolean; error?: string }>;
 
 interface Options {
@@ -54,6 +70,10 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   const guardedTab = shell.activeTabGuard;
 
   const [fields, setFields] = useState<DetectedField[]>([]);
+  const latestFields = useRef(fields);
+  latestFields.current = fields;
+  const [pageRevision, setPageRevision] = useState(0);
+  const pageKey = useRef('');
   const [adapterId, setAdapterId] = useState<string | null>(null);
   const [multiStep, setMultiStep] = useState(false);
   const [filledMap, setFilledMap] = useState<FilledMap>({});
@@ -120,6 +140,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   const detect = useCallback(async () => {
     // Tag this run so a slow detect (e.g. LLM enrichment) for a tab the user has since
     // left can't overwrite the newer tab's results (multi-tab race, #switch).
+    const previous = latestFields.current;
     const runId = ++detectIdRef.current;
     const stale = () => runId !== detectIdRef.current;
 
@@ -141,11 +162,12 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     lastFillFramesRef.current = null; // fresh page/tab — the old undo snapshot no longer applies
     setCanUndo(false);
 
-    const noContent = () => {
+    const noContent = (internal = false) => {
       setNotice(
-        'No form fields found. Try: 1) Click the OneClick Apply icon in the toolbar (re-grants access), then click Detect again. 2) Make sure the form is visible on the page. 3) If prompted for permission, click Allow.',
+        internal
+          ? 'Open a job application in a website tab. Chrome settings and extension pages cannot be scanned.'
+          : 'Open the application questions, then choose Detect. If nothing appears, click the toolbar icon to allow access and refresh the job page.',
       );
-
       setAdapterId(null);
       setMultiStep(false);
     };
@@ -154,8 +176,21 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       if (stale()) return;
       tabIdRef.current = tabId;
 
-      const profile = await getProfile();
+      const [profile, variant, tab] = await Promise.all([
+        getProfile(),
+        getActiveVariantId(),
+        chrome.tabs.get(tabId),
+      ]);
       if (stale()) return;
+      const key = JSON.stringify([tabId, tab.url, variant]);
+      const reuse = !!tab.url && pageKey.current === key;
+      pageKey.current = key;
+      setActiveVariantId(variant);
+      if (!reuse) {
+        setPageRevision((n) => n + 1);
+        setPendingSubmit(null);
+        setSubmitted(false);
+      }
       setThreshold(profile.settings.confidenceThreshold);
       setAnswerBank(profile.answerBank ?? []);
       // Populate resume picker from the multi-doc array
@@ -183,9 +218,19 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       setAiReady(profile.settings.llmEnabled && settings.providerReady);
       // Detect every frame; don't gate on the top frame having a content script — the
       // form may live only inside an iframe (iCIMS). We fail only if NO frame responds (#4).
+      if (tab.url?.startsWith('chrome')) {
+        noContent(true);
+        return;
+      }
       const found = await detectPage(tabId);
       if (stale()) return;
       if (!found) {
+        if (!tab.url) {
+          setNotice(
+            'Open a job application in a website tab. Chrome settings and extension pages cannot be scanned. On a job site, click the extension icon to allow access, then choose Detect.',
+          );
+          return;
+        }
         noContent();
         return;
       }
@@ -197,7 +242,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       setSections(null); // clear the previous fill summary
       setAdapterId(found.adapterId);
       setMultiStep(found.multiStep);
-      setFields(merged);
+      setFields(reuse ? preserveEdits(previous, merged) : merged);
       setDuplicate(null);
 
       void logActivity(
@@ -255,6 +300,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
+      pageKey.current = '';
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void detect(), 120);
     };
@@ -309,18 +355,27 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       } else if (msg.type === 'DETECTED') {
         // Replace this frame's fields, keep other frames'; preserve manual edits (#4).
         setFields((prev) => {
-          const manual = new Map(prev.filter((f) => f.source === 'manual').map((f) => [f.uid, f]));
           const others = prev.filter((f) => (f.frameId ?? 0) !== fid);
-          const incoming = msg.fields.map((f) => ({
-            ...(f.existing ||
-            excluded(f) ||
-            JSON.stringify(manual.get(f.uid)?.signals) !== JSON.stringify(f.signals)
-              ? f
-              : (manual.get(f.uid) ?? f)),
-            frameId: fid,
-          }));
+          const incoming = preserveEdits(
+            prev,
+            msg.fields.map((f) => ({ ...f, frameId: fid })),
+          );
           return [...others, ...incoming];
         });
+        if (msg.fields.length && !latestFields.current.length) setNotice(null);
+        const changed = latestFields.current.filter(
+          (f) =>
+            (f.frameId ?? 0) === fid &&
+            !msg.fields.some((n) => f.uid === n.uid && f.signals.label === n.signals.label),
+        );
+        if (changed.length) {
+          setFilledMap((old) =>
+            Object.fromEntries(
+              Object.entries(old).filter(([uid]) => !changed.some((f) => f.uid === uid)),
+            ),
+          );
+          if (changed.some((f) => f.kind === 'file')) setSelectedResumeId(undefined);
+        }
         if (msg.adapterId) {
           setAdapterId(msg.adapterId);
           setMultiStep(msg.multiStep);
@@ -337,11 +392,20 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     };
     chrome.runtime.onMessage.addListener(handler);
     return () => chrome.runtime.onMessage.removeListener(handler);
-  }, [adapterFrameRef, applyWizardStatus, tabIdRef]);
+  }, [adapterFrameRef, applyWizardStatus, tabIdRef, setNotice]);
 
   const applyResolved = useCallback(
-    (uid: string, value: string, source: FillSource, confidence = 1) => {
-      setFields((fs) => fs.map((f) => (f.uid === uid ? { ...f, value, source, confidence } : f)));
+    (target: string | DetectedField, value: string, source: FillSource, confidence = 1) => {
+      if (typeof target !== 'string' && (!latestFields.current.includes(target) || !value.trim()))
+        return false;
+      setFields((fs) =>
+        fs.map((f) =>
+          (typeof target === 'string' ? f.uid === target : f === target)
+            ? { ...f, value, source, confidence }
+            : f,
+        ),
+      );
+      return true;
     },
     [],
   );
@@ -358,7 +422,12 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   const activeTabGuard = useCallback(async (): Promise<number | null> => {
     const active = await activeTabId(windowIdRef.current).catch(() => null);
     if (active == null) return null;
-    if (tabIdRef.current !== active) {
+    const tab = await chrome.tabs.get(active).catch(() => null);
+    if (
+      !tab ||
+      tabIdRef.current !== active ||
+      pageKey.current !== JSON.stringify([active, tab.url, await getActiveVariantId()])
+    ) {
       tabIdRef.current = active;
       setNotice('You switched tabs — re-detecting this page…');
       void detect();
@@ -371,6 +440,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   const fillAll = useCallback(async () => {
     setBusy(true);
     try {
+      const revision = detectIdRef.current;
       const tabId = await guardedTab();
       if (tabId == null) return;
       const profile = await getProfile();
@@ -397,6 +467,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         }
       }
 
+      if (revision !== detectIdRef.current) return;
       if (selectedResumeId)
         setNotice(
           attachedResume
@@ -405,17 +476,21 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         );
       if (attachedResume) {
         setSelectedResumeId(undefined);
+        setFields((current) =>
+          current.map((f) => (f === resumeField ? { ...f, existing: true } : f)),
+        );
         await new Promise((r) => setTimeout(r, 1200));
         if ((await guardedTab()) !== tabId) return;
       }
 
+      if (revision !== detectIdRef.current) return;
       // 2) everything else, grouped per frame.
       const byFrame = new Map<number, ResolvedFill[]>();
       for (const f of fields) {
         if (!canFill(f, thresholdRef.current) || !f.value) continue;
         const fid = f.frameId ?? 0;
         const list = byFrame.get(fid) ?? [];
-        list.push({ uid: f.uid, value: f.value });
+        list.push({ uid: f.uid, value: f.value, reviewedLabel: f.signals.label });
         byFrame.set(fid, list);
       }
       const results: FilledMap = {};
@@ -429,10 +504,12 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
             };
         }),
       );
-      if (tabIdRef.current !== tabId) return;
+      if (revision !== detectIdRef.current || tabIdRef.current !== tabId) return;
       setFilledMap(results);
       setFields((current) =>
-        current.map((f) => (results[f.uid]?.ok ? { ...f, existing: true, value: null } : f)),
+        current.map((f) =>
+          fields.includes(f) && results[f.uid]?.ok ? { ...f, existing: true, value: null } : f,
+        ),
       );
       rememberFrames(
         new Set(
@@ -464,7 +541,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
           threshold: thresholdRef.current,
           filled: results,
         });
-        if (pending) {
+        if (pending && revision === detectIdRef.current) {
           setPendingSubmit(pending);
           setSubmitted(false);
         }
@@ -642,16 +719,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       setNotice('Unable to update answer memory. The previous setting is still active.');
       return;
     }
-    const current = fields;
     await detect();
-    setFields((fs) =>
-      fs.map((f) => {
-        const old = current.find((x) => x.uid === f.uid && x.source === 'manual');
-        return old && !f.existing && !excluded(f)
-          ? { ...f, value: old.value, source: 'manual', confidence: 1 }
-          : f;
-      }),
-    );
   };
   const mapWithAI = async () => {
     if (!aiReady) return;
@@ -661,7 +729,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       setFields((fs) =>
         fs.map((f) => {
           const p = patches.get(f.uid);
-          return p && !f.existing && !f.value && f.source !== 'manual'
+          return p && fields.includes(f) && !f.existing && !f.value && f.source !== 'manual'
             ? {
                 ...f,
                 mappedKey: p.key,
@@ -708,6 +776,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     priorSubmissions,
     sections,
     canUndo,
+    pageRevision,
     // actions
     detect,
     fillAll,

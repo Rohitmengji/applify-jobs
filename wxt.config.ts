@@ -19,7 +19,7 @@ export default defineConfig({
   manifest: {
     name: 'OneClick Apply',
     description:
-      'Fill job application forms across every ATS with one click. You review and submit -- the extension never auto-submits.',
+      'Review suggested answers and fill supported job applications. You control submission.',
     // Single source of truth: bump it in package.json, not here.
     version,
     permissions: [

@@ -48,7 +48,7 @@ const TABS: { id: string; label: string; C: ComponentType<SectionProps> | null }
   { id: 'projects', label: 'Projects', C: ProjectsSection },
   { id: 'documents', label: 'Documents', C: DocumentsSection },
   { id: 'answers', label: 'Answer bank', C: AnswerBankSection },
-  { id: 'coverTemplates', label: 'CL Templates', C: CoverLetterTemplatesSection },
+  { id: 'coverTemplates', label: 'Cover letters', C: CoverLetterTemplatesSection },
   { id: 'training', label: 'Training', C: TrainingSection },
   { id: 'applications', label: 'Applications', C: null }, // standalone component
   { id: 'analytics', label: 'Analytics', C: null }, // standalone component
@@ -76,6 +76,33 @@ export function App() {
   const [variants, setVariants] = useState<ProfileVariant[]>([]);
   const [activeVariant, setActiveVariant] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [working, setWorking] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const alert = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (errors.length && !working) alert.current?.focus();
+  }, [errors, working]);
+  useEffect(() => {
+    if (!showOnboarding) {
+      main.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }, [active, showOnboarding]);
+  async function runAction(action: () => Promise<void>) {
+    const transfer = main.current?.querySelector<HTMLDetailsElement>('.save-bar details');
+    if (transfer) transfer.open = false;
+    setWorking(true);
+    setInfo('');
+    try {
+      await action();
+    } catch {
+      setErrors([
+        'Could not finish. Check browser storage and try again. Your edits are still here.',
+      ]);
+    } finally {
+      setWorking(false);
+    }
+  }
   // Backup-nudge (churn-reduction #5): last time the user exported their profile as JSON.
   // Losing chrome.storage.local (reinstall, profile reset, new machine) is a cliff-shaped
   // churn event with zero warning — a periodic "back this up" nudge is the cheapest guard
@@ -89,18 +116,23 @@ export function App() {
       getProfile(),
       getActiveVariantId(),
       chrome.storage.session.get('profileDraft'),
-    ]).then(([profile, id, session]) => {
-      if (!mounted) return;
-      const snapshot = session.profileDraft;
-      const available = snapshot?.draft && snapshot.id === id;
-      const restore = available && confirm('Restore your unsaved changes for this profile?');
-      if (available && !restore) void chrome.storage.session.remove('profileDraft');
-      baseline.current = new Set(profile.answerBank.map((a) => a.id));
-      setDraft(restore ? snapshot.draft : profile);
-      setSaved(!restore);
-    });
+    ])
+      .then(([profile, id, session]) => {
+        if (!mounted) return;
+        const snapshot = session.profileDraft;
+        const available = snapshot?.draft && snapshot.id === id;
+        const restore = available && confirm('Restore your unsaved changes for this profile?');
+        if (available && !restore) void chrome.storage.session.remove('profileDraft');
+        baseline.current = new Set(profile.answerBank.map((a) => a.id));
+        setActiveVariant(id);
+        setDraft(restore ? snapshot.draft : profile);
+        setSaved(!restore);
+      })
+      .catch(() => {
+        if (mounted) setErrors(['Could not open your profile. Check browser storage and retry.']);
+      });
     void getVariants().then(setVariants);
-    void getActiveVariantId().then(setActiveVariant);
+
     // Show onboarding on first visit
     void chrome.storage.local.get('onboardingDone').then((r) => {
       if (!r.onboardingDone) setShowOnboarding(true);
@@ -145,16 +177,38 @@ export function App() {
     };
   }, [draft, saved, activeVariant]);
 
-  const update = useCallback((fn: (d: Profile) => Profile) => {
-    setSaved(false);
-    setDraft((d) => (d ? fn(d) : d));
-  }, []);
+  const profileRef = useRef(activeVariant);
+  profileRef.current = activeVariant;
+  const update = useCallback(
+    (fn: (d: Profile) => Profile) => {
+      // A document or extraction started under a different profile may finish later.
+      if (profileRef.current !== activeVariant) return;
+      setSavedAt(null);
+      setErrors((old) => (old.length ? [] : old));
+      setInfo('');
+      setSaved(false);
+      setDraft((d) => (d ? fn(d) : d));
+    },
+    [activeVariant],
+  );
 
   const save = useCallback(async () => {
     if (!draft) return;
     const res = ProfileSchema.safeParse(draft);
     if (!res.success) {
-      setErrors(res.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`));
+      const contact: Record<string, string> = {
+        firstName: 'Enter your first name.',
+        lastName: 'Enter your last name.',
+        email: 'Enter a valid email address.',
+        phone: 'Enter your phone number.',
+      };
+      setErrors(
+        res.error.issues.map(
+          (i) =>
+            (i.path[0] === 'personal' && contact[String(i.path[1])]) ||
+            i.path.join(' › ') + ' — ' + i.message,
+        ),
+      );
       setSaved(false);
       return;
     }
@@ -171,6 +225,7 @@ export function App() {
         !res.data.answerBank.some((b) => b.id === a.id || b.questionPattern === a.questionPattern),
     );
     const merged = { ...res.data, answerBank: [...res.data.answerBank, ...additions] };
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     await saveProfile(merged);
     baseline.current = new Set(merged.answerBank.map((a) => a.id));
     setDraft(merged);
@@ -209,12 +264,10 @@ export function App() {
         return;
       }
       setErrors([]);
-      baseline.current = new Set(res.data.answerBank.map((a) => a.id));
       setDraft(res.data);
-      await saveProfile(res.data);
-      await chrome.storage.session.remove('profileDraft');
-      setSaved(true);
-      setSavedAt(Date.now());
+      setSaved(false);
+      setSavedAt(null);
+      setInfo('Imported for review. Save profile to keep these changes.');
     } catch (e) {
       setErrors([`Import failed: ${String(e)}`]);
     }
@@ -234,6 +287,11 @@ export function App() {
     setErrors([]);
     setInfo('Reading résumé…');
     const file = await getFile(id);
+    if (file && /\.docx?$/i.test(file.name)) {
+      setInfo('');
+      setErrors(['For Word files, paste résumé text in Documents or use a PDF for extraction.']);
+      return;
+    }
     if (!file) {
       setErrors(['Could not read the stored résumé — re-upload it in Documents.']);
       setInfo('');
@@ -289,7 +347,18 @@ export function App() {
     setSaved(false);
   }, [draft]);
 
-  if (!draft) return <div className="p-8 text-slate-400">Loading…</div>;
+  if (!draft && errors.length)
+    return (
+      <div role="alert" className="p-8">
+        {errors[0]} <Button onClick={() => location.reload()}>Retry</Button>
+      </div>
+    );
+  if (!draft)
+    return (
+      <div role="status" className="p-8 text-slate-400">
+        Loading profile…
+      </div>
+    );
 
   const activeTab = TABS.find((t) => t.id === active);
   const ActiveSection = activeTab?.C ?? PersonalSection;
@@ -315,9 +384,13 @@ export function App() {
           onNavigate={(tab) => setActive(tab)}
         />
       )}
-      <div className="mx-auto flex min-h-screen max-w-5xl gap-6 p-6">
-        <nav className="w-44 shrink-0 space-y-1">
-          <h1 className="mb-3 text-base font-bold text-indigo-400">OneClick Apply</h1>
+      <div
+        inert={showOnboarding || working}
+        aria-busy={working}
+        className="workspace mx-auto flex min-h-screen max-w-6xl gap-8 p-6"
+      >
+        <nav aria-label="Profile sections" className="w-56 shrink-0 space-y-1">
+          <h1 className="mb-3 text-lg font-bold text-indigo-200">OneClick Apply</h1>
 
           {/* Profile completeness meter (churn-reduction #4) — a quiet nudge toward the
               highest-impact missing fields, not a nag. */}
@@ -388,7 +461,7 @@ export function App() {
                     return;
                   }
                   const name = prompt('Profile name (e.g. "Frontend", "Fullstack"):');
-                  if (!name) return;
+                  if (!name?.trim()) return;
                   if (variants.length >= 20) {
                     setErrors(['Remove a profile before creating another one.']);
                     return;
@@ -422,7 +495,11 @@ export function App() {
                 </button>
                 <button
                   onClick={async () => {
-                    if (!saved || !confirm('Delete this profile variant?')) return;
+                    if (!saved) {
+                      setErrors(['Save your changes before deleting a profile.']);
+                      return;
+                    }
+                    if (!confirm('Delete this profile variant?')) return;
                     try {
                       await deleteVariant(activeVariant);
                     } catch {
@@ -431,7 +508,9 @@ export function App() {
                     }
                     setVariants((prev) => prev.filter((v) => v.id !== activeVariant));
                     setActiveVariant(null);
-                    setDraft(await getProfile());
+                    const restored = await getProfile();
+                    baseline.current = new Set(restored.answerBank.map((a) => a.id));
+                    setDraft(restored);
                   }}
                   className="text-[10px] text-red-500 hover:underline"
                 >
@@ -441,10 +520,23 @@ export function App() {
             )}
           </div>
 
+          <select
+            aria-label="Profile section"
+            className="section-picker w-full rounded-lg border p-2 text-sm"
+            value={active}
+            onChange={(e) => setActive(e.target.value)}
+          >
+            {TABS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
           {TABS.map((t) => (
             <button
               key={t.id}
-              onClick={() => setActive(t.id)}
+              aria-current={active === t.id ? 'page' : undefined}
+              onClick={() => (active === t.id ? main.current?.focus() : setActive(t.id))}
               className={`block w-full rounded-md px-3 py-2 text-left text-sm ${
                 active === t.id
                   ? 'bg-indigo-900/50 font-medium text-indigo-300'
@@ -456,7 +548,12 @@ export function App() {
           ))}
         </nav>
 
-        <main className="flex-1 space-y-6">
+        <main
+          ref={main}
+          aria-label={activeTab?.label}
+          tabIndex={-1}
+          className="min-w-0 flex-1 space-y-6"
+        >
           {showBackupNudge && (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-600/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
               <span>
@@ -496,42 +593,75 @@ export function App() {
           ) : active === 'bugReports' ? (
             <BugReportsSection />
           ) : (
-            <ActiveSection draft={draft} setDraft={update} />
+            <ActiveSection
+              key={activeVariant ?? 'default'}
+              profileId={activeVariant}
+              draft={draft}
+              setDraft={update}
+            />
           )}
 
           {errors.length > 0 && (
             <ul
+              ref={alert}
+              tabIndex={-1}
               role="alert"
               aria-live="assertive"
               className="rounded-md border border-red-700/50 bg-red-900/30 p-3 text-xs text-red-300"
             >
+              {active !== 'personal' && (
+                <li>
+                  <button className="underline" onClick={() => setActive('personal')}>
+                    Check contact details
+                  </button>
+                </li>
+              )}
               {errors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
             </ul>
           )}
 
-          <div className="sticky bottom-0 flex items-center gap-3 border-t border-slate-700 bg-slate-900/90 py-3 backdrop-blur">
-            <Button onClick={save}>Save profile</Button>
-            <Button variant="ghost" onClick={exportJson}>
-              Export JSON
+          <div className="save-bar sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-slate-700 bg-slate-900 py-3">
+            <Button onClick={() => void runAction(save)}>
+              {working ? 'Working…' : 'Save profile'}
             </Button>
-            <label className="cursor-pointer rounded-md border border-slate-600 px-3 py-1.5 text-sm font-medium text-slate-300 hover:bg-slate-700">
-              Import JSON
-              <input
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => importJson(e.target.files?.[0])}
-              />
-            </label>
-            <Button variant="ghost" onClick={importFromResume}>
-              Import from résumé
-            </Button>
+            {!saved && <span className="text-xs text-amber-200">Unsaved changes</span>}
+            <details className="relative">
+              <summary className="cursor-pointer rounded-md border border-slate-600 px-3 py-1.5 text-sm">
+                Import or export
+              </summary>
+              <div className="transfer-menu absolute bottom-full mb-2 grid gap-2 rounded-lg border border-slate-600 bg-slate-800 p-3 text-center shadow-lg">
+                <p className="text-xs text-slate-300">
+                  Profile JSON includes personal answers. Store it privately. Uploaded files and API
+                  keys are excluded.
+                </p>
+                <Button variant="ghost" onClick={exportJson}>
+                  Export JSON
+                </Button>
+                <label className="cursor-pointer rounded-md border border-slate-600 px-3 py-1.5 text-sm font-medium text-slate-300 hover:bg-slate-700 focus-within:ring-2">
+                  Import JSON
+                  <input
+                    type="file"
+                    accept="application/json"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file && (saved || confirm('Replace unsaved edits with this import?')))
+                        void runAction(() => importJson(file));
+                    }}
+                  />
+                </label>
+                <Button variant="ghost" onClick={() => void runAction(importFromResume)}>
+                  Import from résumé
+                </Button>
+              </div>
+            </details>
             {/* Always mounted: a live region inserted at the same time as its text is
               unreliably announced. */}
             <span role="status" aria-live="polite" className="text-sm">
-              {savedAt !== null && (
+              {saved && savedAt !== null && (
                 <span className="text-green-400">
                   Saved ✓{' '}
                   <span className="text-slate-400">
@@ -547,15 +677,6 @@ export function App() {
           </div>
         </main>
       </div>
-
-      {/* Floating bug report button — always accessible from any tab */}
-      <button
-        onClick={() => setActive('bugReports')}
-        className="fixed bottom-6 right-6 z-50 flex items-center gap-1.5 rounded-full bg-slate-800 border border-slate-600 px-3 py-2 text-[11px] font-medium text-slate-300 shadow-lg transition hover:bg-slate-700 hover:text-white hover:border-indigo-500"
-        title="Report a bug or view reports"
-      >
-        🐛 Report Bug
-      </button>
     </>
   );
 }

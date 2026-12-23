@@ -102,7 +102,8 @@ export function classifyKind(el: Element): FieldKind {
     el.matches('[contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only]')
   ) {
     const rect = el.getBoundingClientRect();
-    if (rect.height >= 40 && rect.width >= 100) return 'textarea';
+    const compact = el.matches('[role=textbox]') || el.closest('[class*=chatbot i]');
+    if (rect.height >= (compact ? 20 : 40) && rect.width >= 100) return 'textarea';
   }
 
   return 'unknown';
@@ -145,6 +146,19 @@ export function getLabelText(el: Element): string {
   if (wrap && countControls(wrap) <= 1) {
     const t = textOf(wrap);
     if (t) return t;
+  }
+
+  // Some chat dialogs keep a single editor below a changing prompt.
+  const chat = el.closest('[class*=chatbot i]');
+  if (
+    chat &&
+    chat.querySelectorAll('textarea,input:not([type=hidden]),[contenteditable]').length === 1
+  ) {
+    const prompts = Array.from(chat.querySelectorAll('.question,.botMsg,[data-question]')).filter(
+      (p) => !p.contains(el) && !el.contains(p) && p.getClientRects().length,
+    );
+    const prompt = prompts.at(-1);
+    if (prompt && textOf(prompt)) return textOf(prompt);
   }
 
   // 5) Typeform-style: heading (h1-h6) as a previous sibling or in the same container

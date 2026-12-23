@@ -29,15 +29,42 @@ export function AnalyticsSection() {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [showActivity, setShowActivity] = useState(false);
 
+  const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const load = async () => {
+    setState('loading');
+    try {
+      const [jobs, stats, types, daily, sites, events] = await Promise.all([
+        getApplications(),
+        getLlmUsageStats(),
+        getLlmUsageByType(),
+        getDailyUsage(7),
+        getAtsAggregation(),
+        getRecentActivity(100),
+      ]);
+      setApps(jobs);
+      setLlmStats(stats);
+      setLlmByType(types);
+      setLlmDaily(daily);
+      setAtsStats(sites);
+      setActivity(events);
+      setState('ready');
+    } catch {
+      setState('error');
+    }
+  };
   useEffect(() => {
-    void getApplications().then(setApps);
-    void getLlmUsageStats().then(setLlmStats);
-    void getLlmUsageByType().then(setLlmByType);
-    void getDailyUsage(7).then(setLlmDaily);
-    void getAtsAggregation().then(setAtsStats);
-    void getRecentActivity(100).then(setActivity);
+    void load();
   }, []);
-
+  if (state === 'loading') return <p role="status">Loading analytics…</p>;
+  if (state === 'error')
+    return (
+      <div role="alert">
+        Could not load analytics.{' '}
+        <button className="underline" onClick={load}>
+          Retry
+        </button>
+      </div>
+    );
   const now = Date.now();
   const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
   const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
@@ -82,7 +109,10 @@ export function AnalyticsSection() {
     submitted.length > 0 ? Math.round((positiveResponses / submitted.length) * 100) : 0;
 
   return (
-    <Section title="Analytics" description="Your application activity.">
+    <Section
+      title="Analytics"
+      description="Your tracker activity on this device. In-progress applications are excluded from submission totals."
+    >
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3 mb-4">
         <StatCard label="Last 7 days" value={String(thisWeek.length)} sub="applications" />
@@ -108,7 +138,7 @@ export function AnalyticsSection() {
             <span className="text-gray-300">→</span>
             <span className="font-medium">{interviews} interviews</span>
             <span className="text-gray-300">→</span>
-            <span className="font-medium text-green-600">{offers} offers</span>
+            <span className="font-medium text-green-300">{offers} offers</span>
           </div>
         </div>
       )}
@@ -322,7 +352,8 @@ export function AnalyticsSection() {
           </>
         ) : (
           <p className="text-xs text-slate-500">
-            No AI usage recorded yet. Stats appear after your first AI-assisted fill.
+            No AI usage recorded yet. Usage appears here after a recorded AI request. AI is
+            optional.
           </p>
         )}
       </div>
@@ -353,7 +384,10 @@ export function AnalyticsSection() {
         </div>
         {showActivity &&
           (activity.length === 0 ? (
-            <p className="text-xs text-slate-500">No activity recorded yet.</p>
+            <p className="text-xs text-slate-500">
+              No activity yet. Open the side panel on a job application and detect its fields to get
+              started.
+            </p>
           ) : (
             <div className="max-h-64 overflow-y-auto space-y-1">
               {activity.map((entry) => (
@@ -386,8 +420,8 @@ export function AnalyticsSection() {
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="rounded border p-3 text-center">
-      <div className="text-lg font-bold text-indigo-700">{value}</div>
+    <div className="rounded-lg border border-slate-700 bg-slate-800 p-3 text-center">
+      <div className="text-lg font-bold text-indigo-300">{value}</div>
       <div className="text-[11px] font-medium text-slate-300">{label}</div>
       <div className="text-[10px] text-slate-500">{sub}</div>
     </div>

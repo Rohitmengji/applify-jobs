@@ -163,6 +163,12 @@ function isMeaningfulMutation(mutations: MutationRecord[]): boolean {
     }
     // Added/removed nodes that contain form elements
     if (m.type === 'childList') {
+      if (
+        m.target instanceof Element &&
+        !m.target.closest('[contenteditable]') &&
+        m.target.closest('label,legend,[role=dialog],[class*=chatbot i]')
+      )
+        return true;
       for (const node of m.addedNodes) {
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         const el = node as HTMLElement;

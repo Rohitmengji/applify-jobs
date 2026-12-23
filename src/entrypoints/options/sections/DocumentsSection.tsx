@@ -29,9 +29,9 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
       const text = await extractPdfText(file);
       if (text) {
         setResumeText(text);
-        setDraft((d) => applyParsedResume(d, parseResumeText(text)));
+
         setPdfMsg(
-          'PDF text extracted — basic fields filled. Use "Extract with AI" for experience & education.',
+          'PDF text is ready below. Review it and apply only the details you want to import.',
         );
       } else {
         setPdfMsg('No selectable text found (the PDF may be a scan/image).');
@@ -80,7 +80,7 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Documents"
-      description="Stored in this browser. Save your profile to confirm removals. AI extraction sends the text to your provider."
+      description="Save your profile after adding or removing a file. Choose a résumé in the side panel before filling. AI extraction sends text to your provider."
     >
       <DocList
         title="Résumés"
@@ -90,7 +90,11 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
         onRemove={removeResume}
         onSetDefault={setDefaultResume}
       />
-      {pdfMsg && <p className="text-xs text-indigo-600">{pdfMsg}</p>}
+      {pdfMsg && (
+        <p role="status" className="text-xs text-indigo-300">
+          {pdfMsg}
+        </p>
+      )}
       <DocList
         title="Cover Letters"
         docs={docs.coverLetters}
@@ -145,9 +149,16 @@ function ResumeTextImport({
         known skills; the AI pass also adds experience &amp; education (needs AI assist in
         Settings).
       </p>
-      <TextArea value={value} onChange={onChange} rows={5} placeholder="Paste résumé text here…" />
+      <TextArea
+        ariaLabel="Résumé text"
+        value={value}
+        onChange={onChange}
+        rows={5}
+        placeholder="Paste résumé text here…"
+      />
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <Button
+          disabled={busy || !value.trim()}
           onClick={() => {
             if (!value.trim()) return;
             onApply(value);
@@ -158,7 +169,7 @@ function ResumeTextImport({
         </Button>
         <Button
           variant="ghost"
-          disabled={busy}
+          disabled={busy || !value.trim()}
           onClick={async () => {
             if (!value.trim()) return;
             setBusy(true);
@@ -175,7 +186,11 @@ function ResumeTextImport({
         >
           {busy ? 'Extracting…' : 'Extract with AI (experience & education)'}
         </Button>
-        {msg && <span className="text-xs text-green-600">{msg}</span>}
+        {msg && (
+          <span role="status" className="text-xs text-slate-200">
+            {msg}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -192,12 +207,14 @@ function DocList({
   title: string;
   docs: StoredDoc[];
   defaultId?: string;
-  onAdd: (file: File | undefined) => void;
+  onAdd: (file: File | undefined) => Promise<void>;
   onRemove: (doc: StoredDoc) => void;
   onSetDefault: (id: string) => void;
 }) {
+  const [uploadError, setUploadError] = useState('');
   return (
     <div className="rounded-lg border border-slate-600 p-4">
+      {uploadError && <p role="alert">{uploadError}</p>}
       <h3 className="mb-2 text-sm font-semibold text-slate-300">{title}</h3>
       {docs.length === 0 && (
         <p className="mb-2 text-xs text-slate-500">No {title.toLowerCase()} uploaded yet.</p>
@@ -232,8 +249,18 @@ function DocList({
       <div className="mt-2">
         <input
           type="file"
+          aria-label={'Add ' + title}
           accept=".pdf,.doc,.docx"
-          onChange={(e) => onAdd(e.target.files?.[0])}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            setUploadError('');
+            try {
+              await onAdd(file);
+            } catch {
+              setUploadError('Could not store the file. Check available space and try again.');
+            }
+          }}
           className="text-sm"
         />
       </div>
