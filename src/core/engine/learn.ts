@@ -157,7 +157,7 @@ export function applyLearned(
   adapterId: string | null = null,
 ): DetectedField[] {
   // Build an index of all fingerprint labels for fuzzy matching
-  const allKeys = Object.keys(learned);
+  const allKeys = Object.keys(learned).filter((k) => !k.startsWith('manual/'));
 
   for (const f of fields) {
     if (f.source === 'manual') continue; // this session's edit always wins
@@ -248,35 +248,9 @@ export function applyLearned(
   return fields;
 }
 
-// Answers we must NEVER persist to the learned store, by label. Protected/voluntary
-// disclosures (we never guess these — see §EEO) and secrets. Also search/filter boxes,
-// which aren't application answers at all.
-const PROTECTED_LABEL =
-  /gender|\bsex\b|sexual orientation|\brace\b|ethnicity|hispanic|latino|veteran|military|disabilit|criminal|felony|conviction|background check|drug test|password|date of birth|\bdob\b|birth ?date|\bssn\b|social security|social insurance|\bsin\b|national insurance|national id|tax id|\bein\b|passport|driver'?s? licen[cs]e|bank account|routing number|sort code|\biban\b/i;
-const SEARCH_LABEL = /search|filter|keyword|\bquery\b|find jobs?/i;
-
-// A protected/sensitive or non-answer (search) field — must never be persisted to the
-// learned store NOR auto-filled FROM it. Independent of the field's current value so it can
-// gate both the write side (shouldLearn) and the read side (applyLearned).
-export function isProtectedOrSearch(field: DetectedField): boolean {
-  if (field.mappedKey && field.mappedKey.startsWith('eeo.')) return true; // protected class
-  const s = field.signals;
-  const label = (s.label || s.ariaLabel || s.placeholder || s.name || '').toLowerCase();
-  // Protected matching also considers nearbyText: on label-less forms that is the only place
-  // the question ("Race/Ethnicity", "Date of birth") appears, and missing it would persist a
-  // protected answer. The search heuristic stays on explicit signals to avoid false positives
-  // from unrelated page copy.
-  if (PROTECTED_LABEL.test(label) || PROTECTED_LABEL.test(s.nearbyText.toLowerCase())) return true;
-  return SEARCH_LABEL.test(label);
-}
-
-// Protected/sensitive ONLY (EEO / DOB / gov-id / financial) — NOT the search-box heuristic.
-// Used where a labeled sub-field legitimately contains "search" (e.g. a "Search company"
-// typeahead that IS the company field): we still block truly sensitive labels but don't drop
-// a real answer field just because its placeholder says "Search…".
-export function isSensitiveLabel(label: string): boolean {
-  return PROTECTED_LABEL.test(label.toLowerCase());
-}
+export { isSensitiveLabel } from './policy';
+import { excluded } from './policy';
+export const isProtectedOrSearch = excluded;
 
 // Whether a field's answer is safe + meaningful to remember for future fills.
 export function shouldLearn(field: DetectedField): boolean {

@@ -21,6 +21,7 @@ interface Options {
  * result. Extracted from App.tsx (T-18) because it is genuinely self-contained: nothing
  * else in the panel reads `tailored`, and the fill engine never touches it.
  */
+import { resumeTarget } from '@/core/engine/policy';
 export function useTailoredResume({
   fields,
   activeTabGuard,
@@ -109,21 +110,24 @@ export function useTailoredResume({
     if (!tailored) return;
     const tabId = await activeTabGuard();
     if (tabId == null) return;
-    const resumeField =
-      fields.find((f) => f.mappedKey === 'documents.resume') ??
-      fields.find((f) => f.kind === 'file');
+    const resumeField = resumeTarget(fields);
     if (!resumeField) {
       onNotice('No résumé upload field found on this page.');
       return;
     }
     const b64 = await fileToB64(tailored.file);
-    await sendToFrame(tabId, resumeField.frameId ?? 0, {
+    const result = await sendToFrame(tabId, resumeField.frameId ?? 0, {
       type: 'FILL_FILE',
       uid: resumeField.uid,
       filename: tailored.file.name,
       mime: 'application/pdf',
       b64,
-    });
+    }).catch(() => null);
+    onNotice(
+      result?.type === 'FIELD_FILLED' && result.ok
+        ? 'Résumé attached. Check the upload on the page.'
+        : 'Could not verify the upload.',
+    );
   }, [tailored, fields, activeTabGuard, onNotice]);
 
   const saveTailoredToResumes = useCallback(async () => {

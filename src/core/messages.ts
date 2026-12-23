@@ -26,6 +26,7 @@ export interface ResolvedFill {
 export type FromContent =
   | { type: 'DETECTED'; fields: DetectedField[]; adapterId: string | null; multiStep: boolean }
   | { type: 'STATUS'; status: WizardStatus }
+  | { type: 'FILL_RESULT'; results: Record<string, { ok: boolean; error?: string }> }
   | { type: 'FIELD_FILLED'; uid: string; ok: boolean; error?: string }
   | { type: 'PAGE_INFO'; company: string; role: string; url: string; description?: string }
   | {
@@ -79,7 +80,7 @@ export type FromBackground =
 // Used by sendTyped() to give callers narrowed return types without manual casting.
 type ContentResponseMap = {
   DETECT: Extract<FromContent, { type: 'DETECTED' }>;
-  FILL: Extract<FromContent, { type: 'FIELD_FILLED' }>;
+  FILL: Extract<FromContent, { type: 'FILL_RESULT' }>;
   FILL_FILE: Extract<FromContent, { type: 'FIELD_FILLED' }>;
   FILL_SECTIONS: Extract<FromContent, { type: 'SECTIONS_RESULT' }>;
   REVERT_FILL: Extract<FromContent, { type: 'REVERT_RESULT' }>;
@@ -129,3 +130,25 @@ export function sendTypedToBackground<
 // In the content script, listen with:
 //   chrome.runtime.onMessage.addListener((msg: ToContent, _s, sendResponse) => { ... ; return true })
 // Return `true` to keep the channel open for an async sendResponse.
+
+export function requestFillContext(): ReturnType<
+  typeof import('./storage/answerMemory').fillContext
+> {
+  return chrome.runtime.sendMessage({ type: 'GET_FILL_CONTEXT' });
+}
+export function sendEdit(msg: {
+  type: 'REMEMBER_EDIT';
+  key: string;
+  uid: string;
+  value: string;
+}): Promise<{ saved: boolean }> {
+  return chrome.runtime.sendMessage(msg);
+}
+export function notifyEdit(tabId: number, uid: string) {
+  // A closed panel simply misses the notification.
+  return chrome.runtime.sendMessage({ type: 'EDIT_SAVED', tabId, uid }).catch(() => undefined);
+}
+
+export function getPanelPreferences(): Promise<{ rememberEdits: boolean; providerReady: boolean }> {
+  return chrome.runtime.sendMessage({ type: 'GET_PANEL_PREFERENCES' });
+}

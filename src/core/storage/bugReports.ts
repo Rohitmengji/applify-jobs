@@ -96,9 +96,7 @@ export function reportToGitHubIssue(report: BugReport): string {
   if (report.failedFields?.length) {
     lines.push('', '### Failed Fields');
     for (const f of report.failedFields) {
-      lines.push(
-        `- \`${f.label}\` (mapped: ${f.mappedKey ?? 'none'})${f.error ? ` — ${f.error}` : ''}`,
-      );
+      lines.push('- Field mapping ' + (f.mappedKey ?? 'unknown'));
     }
   }
   if (report.screenshotDataUrl) {

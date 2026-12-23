@@ -6,8 +6,7 @@ OneClick Apply — Job Application Autofill
 
 ## Summary (≤132 chars)
 
-Fill job applications across every major ATS in one click. You review and submit — it never
-submits for you. Local-first & private.
+Review job application answers, remember repeated questions locally and choose what to fill. You submit each application.
 
 ## Category
 
@@ -22,19 +21,11 @@ in a side panel and submits the form themselves; the extension never submits.
 
 ## Detailed description
 
-Applying to jobs means typing the same details into a different form every time. OneClick
-Apply fills them for you — name, contact info, work authorization, work history, education,
-skills, links, and the common "why this company / notice period / how did you hear" questions —
-across Greenhouse, Lever, Workday, Ashby, iCIMS, SmartRecruiters, and 30+ more ATS platforms.
+Review suggestions for contact details, links and recurring application questions. Choose a résumé for a clearly identified upload field. Continue and submit on the employer’s page yourself.
 
-- **One click, human-in-the-loop.** It detects the form, fills what it can, and stops at the
-  review step. You check everything and submit yourself. It never auto-submits.
-- **Learns as you go.** Answer a question once — or correct a field — and it remembers, so the
-  next form fills even faster.
-- **Private by design.** Your profile and résumé stay on your device. No account, no server,
-  no tracking. Optional AI drafting uses your own API key and only when you turn it on.
-- **Deterministic first.** Hand-tuned site adapters and a heuristic matcher do the work; AI is
-  only a fallback for open-ended questions.
+- Enable local answer memory to reuse your manual edits for matching questions in the same profile. Review and delete entries in Training.
+- Answer consent, salary, eligibility and sensitive disclosure questions yourself.
+- Optional AI actions use your configured provider and can send relevant job details, questions and profile or résumé information.
 
 You stay in control of every application.
 

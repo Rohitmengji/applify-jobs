@@ -62,6 +62,7 @@ export function App() {
   const [draft, setDraft] = useState<Profile | null>(null);
   const [active, setActive] = useState('personal');
   const [errors, setErrors] = useState<string[]>([]);
+  const baseline = useRef(new Set<string>());
   const [saved, setSaved] = useState(false);
   // Separate from `saved`, which tracks "no unsaved changes" and gates the unload guard.
   // This one is the transient confirmation and has to clear itself without re-arming that guard.
@@ -83,7 +84,21 @@ export function App() {
   const [backupDismissedAt, setBackupDismissedAt] = useState<number | null>(null);
 
   useEffect(() => {
-    void getProfile().then(setDraft);
+    let mounted = true;
+    void Promise.all([
+      getProfile(),
+      getActiveVariantId(),
+      chrome.storage.session.get('profileDraft'),
+    ]).then(([profile, id, session]) => {
+      if (!mounted) return;
+      const snapshot = session.profileDraft;
+      const available = snapshot?.draft && snapshot.id === id;
+      const restore = available && confirm('Restore your unsaved changes for this profile?');
+      if (available && !restore) void chrome.storage.session.remove('profileDraft');
+      baseline.current = new Set(profile.answerBank.map((a) => a.id));
+      setDraft(restore ? snapshot.draft : profile);
+      setSaved(!restore);
+    });
     void getVariants().then(setVariants);
     void getActiveVariantId().then(setActiveVariant);
     // Show onboarding on first visit
@@ -94,6 +109,9 @@ export function App() {
       setLastBackupAt((r.lastBackupAt as number) ?? null);
       setBackupDismissedAt((r.backupDismissedAt as number) ?? null);
     });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   // Data-loss prevention: warn before navigating away with unsaved changes
@@ -118,14 +136,14 @@ export function App() {
     autoSaveTimer.current = setTimeout(() => {
       // Silently losing this means crash recovery has stopped working while still being
       // advertised, so record it rather than shrug.
-      chrome.storage.session.set({ profileDraft: draft }).catch((e) => {
+      chrome.storage.session.set({ profileDraft: { id: activeVariant, draft } }).catch((e) => {
         void logError({ component: 'options', message: `draft autosave failed: ${String(e)}` });
       });
-    }, 2000);
+    }, 350);
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     };
-  }, [draft, saved]);
+  }, [draft, saved, activeVariant]);
 
   const update = useCallback((fn: (d: Profile) => Profile) => {
     setSaved(false);
@@ -141,10 +159,28 @@ export function App() {
       return;
     }
     setErrors([]);
-    await saveProfile(res.data);
+    if ((await getActiveVariantId()) !== activeVariant) {
+      setErrors(['Profile switched. Reopen this profile before saving.']);
+      return;
+    }
+    const previous = await getProfile();
+    // Preserve entries saved from another open panel since this draft was opened.
+    const additions = previous.answerBank.filter(
+      (a) =>
+        !baseline.current.has(a.id) &&
+        !res.data.answerBank.some((b) => b.id === a.id || b.questionPattern === a.questionPattern),
+    );
+    const merged = { ...res.data, answerBank: [...res.data.answerBank, ...additions] };
+    await saveProfile(merged);
+    baseline.current = new Set(merged.answerBank.map((a) => a.id));
+    setDraft(merged);
+    await chrome.storage.session.remove('profileDraft');
+    void import('@/core/storage/blobStore')
+      .then((m) => m.cleanupRemovedDocuments(previous, res.data))
+      .catch(() => undefined);
     setSaved(true);
     setSavedAt(Date.now());
-  }, [draft]);
+  }, [draft, activeVariant]);
 
   const exportJson = useCallback(() => {
     if (!draft) return;
@@ -173,8 +209,10 @@ export function App() {
         return;
       }
       setErrors([]);
+      baseline.current = new Set(res.data.answerBank.map((a) => a.id));
       setDraft(res.data);
       await saveProfile(res.data);
+      await chrome.storage.session.remove('profileDraft');
       setSaved(true);
       setSavedAt(Date.now());
     } catch (e) {
@@ -224,7 +262,14 @@ export function App() {
     }
     // Basic deterministic pass (contact/links/skills).
     setDraft((d) => (d ? applyParsedResume(d, parseResumeText(text)) : d));
-    // AI pass (experience/education) when AI assist + key are configured.
+    if (
+      !draft?.settings.llmEnabled ||
+      !confirm('Send résumé text to your AI provider to extract work history and education?')
+    ) {
+      setInfo('Imported contact details and skills locally. Review before saving.');
+      setSaved(false);
+      return;
+    }
     setInfo('Extracting experience & education with AI…');
     try {
       const res = await sendTypedToBackground({ type: 'LLM_EXTRACT_RESUME', text });
@@ -311,14 +356,19 @@ export function App() {
           <div className="mb-3 space-y-1">
             <div className="flex items-center gap-1">
               <select
+                aria-label="Active profile"
                 value={activeVariant ?? ''}
                 onChange={async (e) => {
                   const id = e.target.value;
-                  if (!id) return;
+                  if (!saved) {
+                    setErrors(['Save your changes before switching profiles.']);
+                    return;
+                  }
                   const p = await switchVariant(id);
                   if (p) {
+                    baseline.current = new Set(p.answerBank.map((a) => a.id));
                     setDraft(p);
-                    setActiveVariant(id);
+                    setActiveVariant(id || null);
                     setSaved(true);
                   }
                 }}
@@ -333,10 +383,19 @@ export function App() {
               </select>
               <button
                 onClick={async () => {
+                  if (!saved) {
+                    setErrors(['Save your changes before creating a variant.']);
+                    return;
+                  }
                   const name = prompt('Profile name (e.g. "Frontend", "Fullstack"):');
                   if (!name) return;
+                  if (variants.length >= 20) {
+                    setErrors(['Remove a profile before creating another one.']);
+                    return;
+                  }
                   const v = await saveVariant(name.trim());
                   setVariants((prev) => [...prev, v]);
+                  await switchVariant(v.id);
                   setActiveVariant(v.id);
                 }}
                 className="shrink-0 rounded bg-slate-700 px-1.5 py-1 text-[11px] text-slate-200 hover:bg-slate-600"
@@ -363,8 +422,13 @@ export function App() {
                 </button>
                 <button
                   onClick={async () => {
-                    if (!confirm('Delete this profile variant?')) return;
-                    await deleteVariant(activeVariant);
+                    if (!saved || !confirm('Delete this profile variant?')) return;
+                    try {
+                      await deleteVariant(activeVariant);
+                    } catch {
+                      setErrors(['Could not restore the default profile. Your variant was kept.']);
+                      return;
+                    }
                     setVariants((prev) => prev.filter((v) => v.id !== activeVariant));
                     setActiveVariant(null);
                     setDraft(await getProfile());
@@ -408,7 +472,7 @@ export function App() {
                   onClick={exportJson}
                   className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
                 >
-                  Download backup
+                  Download profile JSON
                 </button>
                 <button
                   onClick={() => {

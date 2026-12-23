@@ -1,5 +1,5 @@
-import type { Profile } from '../profile.schema';
-import { getProfile, saveProfile } from './profileStore';
+import { ProfileSchema, type Profile } from '../profile.schema';
+import { getProfile } from './profileStore';
 import { readPreserving, stamp } from './versioned';
 
 // Profile variants: store multiple named profiles (Frontend, Fullstack, AI Engineer, etc.)
@@ -42,12 +42,9 @@ export async function saveVariant(name: string): Promise<ProfileVariant> {
   const id = crypto.randomUUID();
   const variant: ProfileVariant = { id, name, createdAt: Date.now() };
 
-  // Store the variant metadata (cap at MAX_VARIANTS, evict oldest if over)
   const variants = await getVariants();
-  if (variants.length >= MAX_VARIANTS) {
-    const oldest = variants.shift();
-    if (oldest) await chrome.storage.local.remove(`profile_${oldest.id}`);
-  }
+  if (variants.length >= MAX_VARIANTS)
+    throw new Error('Remove a profile before creating another one.');
   variants.push(variant);
   await setVariants(variants);
 
@@ -59,36 +56,33 @@ export async function saveVariant(name: string): Promise<ProfileVariant> {
 
 /** Switch to a different profile variant. Saves the current profile first. */
 export async function switchVariant(id: string): Promise<Profile | null> {
-  // Save current profile under current variant (if any)
   const currentId = await getActiveVariantId();
-  if (currentId) {
-    const current = await getProfile();
-    await chrome.storage.local.set({ [`profile_${currentId}`]: current });
-  }
-
+  const current = await getProfile();
+  if ((currentId ?? '') === id) return current;
+  await chrome.storage.local.set({ ['profile_' + (currentId || 'default')]: current });
+  if (!id) id = 'default';
   // Load the target variant's profile
   const raw = await chrome.storage.local.get(`profile_${id}`);
   const data = raw[`profile_${id}`] as Profile | undefined;
   if (!data) return null;
 
-  // Set as the active profile
-  await saveProfile(data);
-  await chrome.storage.local.set({ [ACTIVE_KEY]: id });
+  // Publish the profile and its memory namespace in one storage change.
+  const parsed = ProfileSchema.safeParse(data);
+  if (!parsed.success) return null;
+  await chrome.storage.local.set({
+    profile: parsed.data,
+    [ACTIVE_KEY]: id === 'default' ? null : id,
+  });
   return data;
 }
 
 /** Delete a profile variant. */
 export async function deleteVariant(id: string): Promise<void> {
   const variants = await getVariants();
-  const filtered = variants.filter((v) => v.id !== id);
-  await setVariants(filtered);
-  await chrome.storage.local.remove(`profile_${id}`);
-
-  // If we deleted the active variant, clear the active marker
-  const active = await getActiveVariantId();
-  if (active === id) {
-    await chrome.storage.local.remove(ACTIVE_KEY);
-  }
+  if ((await getActiveVariantId()) === id && !(await switchVariant('')))
+    throw new Error('Default profile is unavailable.');
+  await setVariants(variants.filter((v) => v.id !== id));
+  await chrome.storage.local.remove('profile_' + id);
 }
 
 /** Rename a variant. */

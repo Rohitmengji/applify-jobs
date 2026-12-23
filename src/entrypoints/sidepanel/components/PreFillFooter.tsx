@@ -6,6 +6,7 @@ interface Props {
   plan: { fill: number; input: number; sensitive: number };
   pendingSubmit: { url: string; label: string } | null;
   submitted: boolean;
+  destination: string;
   onConfirmSubmitted: () => void;
   resumeOptions: { id: string; label: string }[];
   selectedResumeId: string | undefined;
@@ -24,6 +25,7 @@ export function PreFillFooter({
   plan,
   pendingSubmit,
   submitted,
+  destination,
   onConfirmSubmitted,
   resumeOptions,
   selectedResumeId,
@@ -38,8 +40,7 @@ export function PreFillFooter({
           <span className="font-semibold">
             {requiredEmptyCount} required field{requiredEmptyCount === 1 ? '' : 's'} still empty.
           </span>{' '}
-          Fill {requiredEmptyCount === 1 ? 'it' : 'them'} above before submitting on the page — the
-          form may be rejected otherwise.
+          Check required questions on the application before submitting.
         </div>
       )}
 
@@ -58,7 +59,7 @@ export function PreFillFooter({
             <>
               ,{' '}
               <span className="font-semibold text-slate-200">
-                {plan.sensitive} left blank on purpose
+                {plan.sensitive} for you to answer
               </span>
             </>
           )}
@@ -66,15 +67,11 @@ export function PreFillFooter({
         </div>
       )}
 
-      {/* Success signal (§P6). The extension never submits, so this click is the only
-          evidence a fill was correct — it's what promotes the tracker entry out of
-          "in-progress" and commits the held learn entries from that fill. */}
       {pendingSubmit && (
         <div className="mx-3 mb-1 mt-1">
           {submitted ? (
             <div className="rounded-lg border border-green-700/50 bg-green-950/40 px-3 py-1.5 text-[10px] text-green-300">
-              ✅ Marked as submitted — {pendingSubmit.label}. Answers from this fill are now
-              remembered.
+              ✅ Marked as submitted — {pendingSubmit.label}.
             </div>
           ) : (
             <button
@@ -83,26 +80,27 @@ export function PreFillFooter({
             >
               ✅ I submitted this application
               <span className="block text-[9px] font-normal text-green-400/80">
-                Confirms the fill was right, so these answers are reused next time
+                Update tracker for {pendingSubmit.label}
               </span>
             </button>
           )}
         </div>
       )}
 
-      {/* Résumé picker — shown only when the user has >1 résumé uploaded */}
-      {resumeOptions.length > 1 && (
+      {/* Résumé picker — shown only when the user has a clear upload destination */}
+      {resumeOptions.length > 0 && (
         <div className="mx-3 mb-1 mt-1 flex items-center gap-2">
           <label htmlFor="oca-resume-pick" className="text-[10px] font-medium text-slate-400">
             <span aria-hidden>📎</span>
-            <span className="sr-only">Résumé to attach</span>
+            Attach to {destination}
           </label>
           <select
             id="oca-resume-pick"
-            className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200"
+            className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200"
             value={selectedResumeId ?? ''}
             onChange={(e) => onSelectResume(e.target.value)}
           >
+            <option value="">Do not attach</option>
             {resumeOptions.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}

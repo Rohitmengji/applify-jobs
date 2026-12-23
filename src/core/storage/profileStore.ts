@@ -46,7 +46,7 @@ export const EMPTY: Profile = {
   references: [],
   coverLetterTemplates: [],
   projects: [],
-  settings: { llmEnabled: true, autoAdvanceWizard: true, confidenceThreshold: 0.75 },
+  settings: { llmEnabled: false, autoAdvanceWizard: false, confidenceThreshold: 0.75 },
 };
 
 export async function getProfile(): Promise<Profile> {

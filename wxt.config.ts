@@ -49,7 +49,7 @@ export default defineConfig({
     commands: {
       'fill-page': {
         suggested_key: { default: 'Ctrl+Shift+F', mac: 'Command+Shift+F' },
-        description: 'Detect and fill all fields on the current page',
+        description: 'Open the application review panel',
       },
     },
   },

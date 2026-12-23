@@ -1,34 +1,21 @@
 # OneClick Apply
 
-**A Manifest V3 Chrome extension that fills job application forms across every major ATS with one click — you review and submit.**
+**A Chrome extension for reviewing and filling job applications.**
 
-Built per [`IMPLEMENTATION.md`](./IMPLEMENTATION.md) (the single source of truth). North-star product vision lives in [`implemenation2.txt`](./implemenation2.txt).
+## Apply with fewer repeated answers
 
----
+Open the extension on a job application. Review the suggested values, choose a résumé if the panel identifies one clear upload destination, then select **Fill reviewed fields**. The applicant handles consent, personal disclosures, salary, work authorization, step changes and submission. Use **Undo last fill** to revert supported controls. Check uploads on the page.
 
-## What it does
+**Remember my answers on this device** is optional. Enable it once, then type in the panel or directly into a detected application. The next time the same question and control type appear, check the **Remembered** answer in the preview. Editing it updates the saved answer. Switching profiles separates answers. Employer-specific wording can restrict reuse to one posting. Repeated or ambiguous labels and incompatible choices can require a fresh answer.
 
-You're on an application page (Workday, Greenhouse, Lever, Workable, Ashby, SmartRecruiters, JazzHR, iCIMS, SuccessFactors, Oracle/Taleo, or an arbitrary company career site). You click **Fill**. The extension detects every field, maps each to your saved profile, fills it, and — for multi-step wizards — advances through the steps until the review screen. You review everything in a side panel, fix anything wrong, and **click Submit yourself**.
-
-### Hard product rules
-
-- **Never auto-submits.** It stops at review. The human submits. (Sidesteps CAPTCHAs, avoids ToS violations, keeps a human eye on every application.)
-- **The profile is the single source of truth.** One master record fills every ATS.
-- **Deterministic before probabilistic.** Hand-tuned adapters first, generic heuristics second, LLM only for what's left.
-- **Data is local by default.** No backend. The only network call is to the AI provider whose
-  key you supply, and only when AI assist is enabled.
+Pause reuse with the same switch. In **Options → Training → Learned answers** you can edit, delete and export saved answers. Legacy answers without a profile remain available there for review. Explicit Training answers are part of your profile and remain available independently of the switch.
 
 ## Architecture
 
-Five components, standard MV3 shape:
-
-- **Content script** — detects fields, applies fill primitives to the live DOM, drives the wizard state machine.
-- **Side panel (React)** — the review table; per-field overrides; Fill / Next / Run-to-review.
-- **Background service worker** — message router; the **only** caller of the LLM (API keys never enter a web page).
-- **Options page (React)** — full profile editor, résumé upload, answer-bank editor, settings.
-- **Storage** — `chrome.storage.local` for the JSON profile; IndexedDB (Dexie) for résumé/cover-letter blobs.
-
-The field engine is three layers, deterministic-first: **site adapter → heuristic matcher → LLM fallback**.
+- The content script detects controls, observes applicant edits on reviewed forms, fills empty controls and verifies the results in the same frame.
+- The side panel previews answers and lets the applicant choose each fill. The job queue opens one link at a time.
+- The background worker stores manual edits, scopes retrieval and handles requested AI calls.
+- Options manages profiles, documents, Training and provider settings. Chrome extension storage holds profile data. IndexedDB holds files and application history.
 
 ## Tech stack
 
@@ -41,7 +28,7 @@ corepack, Node ≥ 22.13.
 ```bash
 corepack enable                  # provides pnpm
 pnpm install                     # installs deps + runs `wxt prepare`
-pnpm dev                         # dev build with HMR; opens a dev browser profile
+pnpm build                       # build the unpacked Chrome extension
 ```
 
 Load unpacked: `chrome://extensions` → enable _Developer mode_ → _Load unpacked_ → select `.output/chrome-mv3/`.
@@ -60,52 +47,24 @@ Load unpacked: `chrome://extensions` → enable _Developer mode_ → _Load unpac
 
 ## Privacy
 
-Your profile and résumé never leave the browser except: (a) résumé bytes go to the active job
-page when you click Fill; (b) field labels + profile context go to your AI provider **only when
-AI assist is enabled and you have supplied a key**. Protected/EEO questions are never sent at
-all. No analytics, no telemetry, no servers of ours. The key lives in `chrome.storage.local`
-only — never synced, never committed. **Settings → Danger zone → Delete all my data** removes
-everything in one action. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
+Filling sends your selected information to the employer’s page. AI actions can send questions, job details, profile context or résumé text to your selected provider. The local tracker records jobs you fill and, with memory enabled, verified field values. A profile JSON export omits document bytes, other profiles, learned answers, tracker data and credentials. See [Privacy](docs/PRIVACY.md).
 
-## AI assist (bring your own key)
+## Optional AI
 
-AI is optional and off until you configure it. The extension is **bring-your-own-key**: you
-add an OpenAI, Anthropic, Google or local Ollama key in Settings, and calls are billed to
-your own provider account.
+Use **Settings → Import OpenAI key** to select a local .env file with a single OpenAIKey or OPENAI_API_KEY entry. This replaces the provider key and resets model overrides. Enable **AI assist**, save the profile and choose **Test AI connection** if you want a live request. The key stays out of the build. Detection and answer memory work without AI.
 
 - **Cost protection** — rate limiter (20/min) and a daily call budget (500/day), plus a
   30-day mapping cache and an answer bank that suppress repeat calls. Set a spending cap on
   the provider side too.
-- **Key security** — the key lives in `chrome.storage.local`, is read only by the background
-  service worker, and travels over HTTPS directly to the provider you chose. It is never
-  exposed to a web page, a content script, or another extension.
+- **Provider keys** stay in local extension storage. The background worker sends them to the selected provider's official HTTPS endpoint.
 - **Ollama** — runs locally and needs no key at all.
 
 See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for installation and
 [`docs/API_KEY_GUIDE.md`](docs/API_KEY_GUIDE.md) for step-by-step key setup.
 
-## Status / roadmap
+## Verification
 
-Milestones (see `IMPLEMENTATION.md` §22):
-
-| Milestone | Scope                                                                       | Status     |
-| --------- | --------------------------------------------------------------------------- | ---------- |
-| **M0**    | WXT/React/TS/Tailwind scaffold                                              | ✅ done    |
-| **M1**    | Profile schema + storage + full options editor (import/export)              | ✅ done    |
-| **M2**    | Field engine + fill primitives + Greenhouse/Lever + side-panel review       | ✅ done    |
-| **M3**    | Custom dropdowns + Workable, Ashby, SmartRecruiters, JazzHR                 | ✅ done    |
-| **M4**    | Multi-step wizard + Workday                                                 | ✅ done    |
-| **M5**    | iframe routing + iCIMS, SuccessFactors, Oracle                              | ✅ done    |
-| **M6**    | Heuristic hardening (synonym coverage)                                      | ✅ done    |
-| **M7**    | LLM field-mapping fallback + answer bank + AI drafting                      | ✅ done    |
-| **M8**    | Résumé parsing (PDF + text + AI) + learning engine · backend/dashboard/sync | 🟡 partial |
-
-All 10 ATS adapters are registered. Engine, fill primitives, matcher, and adapter
-detection are unit-tested (74 tests). Per `IMPLEMENTATION.md` §23, **live-page behavior**
-(React reversion, real custom dropdowns, multi-step navigation, iframe forms) still needs
-manual verification — track it in [`src/tests/manual-checklist.md`](src/tests/manual-checklist.md).
-The build went through two rounds of adversarial multi-dimension review (34 findings
-total, all confirmed-real ones fixed).
+Run pnpm compile, pnpm lint, pnpm test and pnpm build. Install the test browser with pnpm e2e:install and run pnpm e2e against the build. The tests in e2e/memory.spec.ts use local fixtures and fake credentials. Live employer widgets and provider accounts need separate verification. See the [manual checklist](src/tests/manual-checklist.md).
 
 ## Contributing
 

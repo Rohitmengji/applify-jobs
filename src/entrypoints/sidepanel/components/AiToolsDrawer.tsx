@@ -75,7 +75,7 @@ interface Props {
   onSaveTailored: () => void;
   // Batch
   onBatchNavigate: (url: string) => void;
-  onBatchFill: () => Promise<void>;
+
   // Bug report
   showReport: boolean;
   onShowReport: (show: boolean) => void;
@@ -105,7 +105,7 @@ export function AiToolsDrawer({
   onAttachTailored,
   onSaveTailored,
   onBatchNavigate,
-  onBatchFill,
+
   showReport,
   onShowReport,
   adapterId,
@@ -212,7 +212,7 @@ export function AiToolsDrawer({
         )}
 
         {/* Batch queue — paste multiple job URLs and process them one by one */}
-        <BatchQueue onNavigate={onBatchNavigate} onBatchFill={onBatchFill} />
+        <BatchQueue onNavigate={onBatchNavigate} />
 
         <div className="px-3 py-2">
           {showReport ? (

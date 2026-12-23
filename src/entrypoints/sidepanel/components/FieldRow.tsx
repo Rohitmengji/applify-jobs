@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DetectedField, FillSource } from '@/core/types';
 import type { SavedAnswer } from '@/core/profile.schema';
 import {
@@ -33,6 +33,7 @@ interface Props {
   /** Fires when the user COMMITS an edit (blur after typing, or picking a choice) — used to
    *  auto-save the answer for future reuse. May return a promise that resolves to `true`
    *  when the value was actually learned (so we can show a brief "saved" pulse). */
+  onForget: (field: DetectedField) => void;
   onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
   /** Resolves to an error message when nothing could be drafted, or null on success. */
   onDraft: (field: DetectedField) => void | Promise<string | null | void>;
@@ -48,6 +49,7 @@ export function FieldRow({
   error,
   suggestions,
   onChange,
+  onForget,
   onCommit,
   onDraft,
   onSaveAnswer,
@@ -75,6 +77,12 @@ export function FieldRow({
     }
   };
   const learnedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (learnedTimer.current) clearTimeout(learnedTimer.current);
+    },
+    [],
+  );
   const flashLearned = () => {
     setJustLearned(true);
     if (learnedTimer.current) clearTimeout(learnedTimer.current);
@@ -134,10 +142,10 @@ export function FieldRow({
           )}
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${tier.cls}`}
-            aria-label={tier.full}
-            title={tier.full}
+            aria-label={field.existing ? 'Already on the page' : tier.full}
+            title={field.existing ? 'Already on the page' : tier.full}
           >
-            {tier.label}
+            {field.existing ? 'On page' : field.source === 'learned' ? 'Remembered' : tier.label}
           </span>
           <button
             onClick={() => setShowWhy((v) => !v)}
@@ -169,76 +177,104 @@ export function FieldRow({
         </div>
       )}
 
-      <ValueEditor
-        field={field}
-        labelId={`oca-field-label-${field.uid}`}
-        onChange={onChange}
-        onCommit={commitWithFeedback}
-      />
-
-      {justLearned && (
-        <span
-          role="status"
-          aria-live="polite"
-          className="self-start rounded-full bg-fuchsia-900/40 border border-fuchsia-600/40 px-2 py-0.5 text-[9px] font-semibold text-fuchsia-300 animate-pulse"
-        >
-          🧠 Saved to Training — will auto-fill next time
-        </span>
-      )}
-
-      {isFreeText && isCoverLetter && !field.value && (
+      {field.learnedKey?.startsWith('manual/') && (
         <button
-          onClick={draft}
-          disabled={drafting}
-          className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          className="self-start text-xs text-indigo-300 underline"
+          onClick={() => onForget(field)}
         >
-          {drafting ? '⏳ Generating…' : '✨ Generate Cover Letter from Job Description'}
+          Forget this answer
         </button>
       )}
-      {isFreeText && !isCoverLetter && (
-        <button
-          onClick={draft}
-          disabled={drafting}
-          className="self-start rounded-md border border-purple-600/40 bg-purple-950/50 px-2 py-1 text-[11px] font-medium text-purple-300 transition hover:bg-purple-900/50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {drafting ? '⏳ Drafting…' : '✨ Draft with AI'}
-        </button>
+      {field.existing ? (
+        <p className="text-xs text-emerald-300">
+          {field.reason === 'Remembered on this device' ? 'Saved to Training. ' : ''}Already filled
+          on the page.
+        </p>
+      ) : (
+        tierName !== 'sensitive' && (
+          <>
+            {field.source === 'llm' && field.value && (
+              <button
+                className="text-xs text-indigo-300 underline"
+                onClick={() => onChange(field.uid, field.value!)}
+              >
+                Use this suggestion
+              </button>
+            )}
+            <ValueEditor
+              field={field}
+              labelId={`oca-field-label-${field.uid}`}
+              onChange={onChange}
+              onCommit={commitWithFeedback}
+            />
+
+            {justLearned && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="self-start rounded-full bg-fuchsia-900/40 border border-fuchsia-600/40 px-2 py-0.5 text-[9px] font-semibold text-fuchsia-300 animate-pulse"
+              >
+                🧠 Saved to Training
+              </span>
+            )}
+
+            {isFreeText && isCoverLetter && !field.value && (
+              <button
+                onClick={draft}
+                disabled={drafting}
+                className="mt-1 w-full rounded-lg bg-linear-to-r from-purple-900/40 to-pink-900/40 border border-purple-600/50 px-3 py-2 text-[11px] font-medium text-purple-300 transition hover:border-purple-500 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {drafting ? '⏳ Generating…' : '✨ Generate Cover Letter from Job Description'}
+              </button>
+            )}
+            {isFreeText && !isCoverLetter && (
+              <button
+                onClick={draft}
+                disabled={drafting}
+                className="self-start rounded-md border border-purple-600/40 bg-purple-950/50 px-2 py-1 text-[11px] font-medium text-purple-300 transition hover:bg-purple-900/50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {drafting ? '⏳ Drafting…' : '✨ Draft with AI'}
+              </button>
+            )}
+            {draftError && (
+              <span
+                role="alert"
+                className="rounded-md border border-red-700/50 bg-red-950/40 px-2 py-1 text-[11px] text-red-300"
+              >
+                {draftError}
+              </span>
+            )}
+            {suggestions && suggestions.length > 0 && !field.value && (
+              <div className="mt-1 space-y-1">
+                <span className="text-[10px] text-slate-500">Saved answers:</span>
+                {suggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => onChange(field.uid, s.answer)}
+                    className="block w-full truncate rounded bg-slate-800 px-2 py-1 text-left text-[11px] text-slate-300 hover:bg-indigo-900/40"
+                    title={s.answer}
+                  >
+                    {s.answer.length > 80 ? s.answer.slice(0, 80) + '…' : s.answer}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* Save to Training — prominent prompt for new questions the user answered */}
+            {field.value &&
+              (field.source === 'llm' || field.source === 'manual') &&
+              isFreeText &&
+              onSaveAnswer && (
+                <button
+                  onClick={() => onSaveAnswer(questionText(field), field.value!)}
+                  className="self-start flex items-center gap-1 rounded-md bg-teal-900/30 border border-teal-700/50 px-2 py-1 text-[10px] font-medium text-teal-300 transition hover:bg-teal-900/50"
+                >
+                  <span>🧠</span> Save to answer bank
+                </button>
+              )}
+          </>
+        )
       )}
-      {draftError && (
-        <span
-          role="alert"
-          className="rounded-md border border-red-700/50 bg-red-950/40 px-2 py-1 text-[11px] text-red-300"
-        >
-          {draftError}
-        </span>
-      )}
-      {suggestions && suggestions.length > 0 && !field.value && (
-        <div className="mt-1 space-y-1">
-          <span className="text-[10px] text-slate-500">Saved answers:</span>
-          {suggestions.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => onChange(field.uid, s.answer)}
-              className="block w-full truncate rounded bg-slate-800 px-2 py-1 text-left text-[11px] text-slate-300 hover:bg-indigo-900/40"
-              title={s.answer}
-            >
-              {s.answer.length > 80 ? s.answer.slice(0, 80) + '…' : s.answer}
-            </button>
-          ))}
-        </div>
-      )}
-      {/* Save to Training — prominent prompt for new questions the user answered */}
-      {field.value &&
-        (field.source === 'llm' || field.source === 'manual') &&
-        isFreeText &&
-        onSaveAnswer && (
-          <button
-            onClick={() => onSaveAnswer(questionText(field), field.value!)}
-            className="self-start flex items-center gap-1 rounded-md bg-teal-900/30 border border-teal-700/50 px-2 py-1 text-[10px] font-medium text-teal-300 transition hover:bg-teal-900/50"
-          >
-            <span>🧠</span> Save to Training — auto-fills next time
-          </button>
-        )}
       {error && (
         <span
           role="alert"
@@ -268,14 +304,21 @@ function ValueEditor({
   // changed during this focus (so tabbing through an auto-filled field doesn't re-learn it).
   const commit = (val: string) => onCommit?.(field, val);
   const focusValue = useRef(v);
-  // Debounced commit for typed text — fires after the user pauses for 800ms even if they
-  // never blur. Prevents "I typed and clicked Fill immediately, why wasn't it saved" (the
-  // Fill flow also flushes learnableEntries as a backstop, but this makes it observable).
+  // Capture a pause in typing and flush the last edit when the field loses focus.
   const typeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (typeTimer.current) clearTimeout(typeTimer.current);
+    },
+    [],
+  );
   const scheduleCommit = (val: string) => {
     if (typeTimer.current) clearTimeout(typeTimer.current);
     typeTimer.current = setTimeout(() => {
-      if (val !== focusValue.current) commit(val);
+      if (val !== focusValue.current) {
+        focusValue.current = val;
+        commit(val);
+      }
     }, 800);
   };
   const flushAndCommit = (val: string) => {
@@ -292,7 +335,7 @@ function ValueEditor({
         aria-labelledby={labelId}
         className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-[12px] text-slate-400"
       >
-        {v || 'Résumé will be attached on Fill'}
+        Choose a file on the page or use the résumé picker below if available.
       </div>
     );
   }

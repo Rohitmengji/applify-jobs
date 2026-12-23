@@ -1,3 +1,4 @@
+import { fieldElement } from './target';
 import type { DetectedField } from '../types';
 import { cssEscape } from './css';
 import { matchByAlias } from './countries';
@@ -329,7 +330,7 @@ export function setRadioGroup(name: string, value: string, root: ParentNode = do
     root.querySelectorAll<HTMLInputElement>(`input[type=radio][name="${cssEscape(name)}"]`),
   );
   const entries = radios.map((r) => {
-    const lbl = r.id ? root.querySelector(`label[for="${cssEscape(r.id)}"]`) : r.closest('label');
+    const lbl = r.labels?.[0] ?? r.closest('label');
     return {
       r,
       text: (lbl?.textContent ?? r.value).toLowerCase().trim(),
@@ -597,7 +598,7 @@ export async function fillOne(
     if (handled) return;
   }
 
-  const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+  const el = fieldElement(field.uid);
   if (!el) throw new Error('element gone (re-render?)');
 
   switch (field.kind) {
@@ -680,7 +681,7 @@ export async function fillOne(
  */
 export function applyConfidenceOverlay(field: DetectedField): void {
   requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+    const el = fieldElement(field.uid);
     if (!el) return;
     const c = field.confidence;
     const color = c >= 0.95 ? '#16a34a' : c >= 0.7 ? '#ca8a04' : '#dc2626';
@@ -700,7 +701,7 @@ export function applyConfidenceOverlay(field: DetectedField): void {
  *  used only to build the "before" snapshot for undo, never for fill-quality decisions. */
 export function snapshotFieldValue(field: DetectedField): string {
   if (field.kind === 'file') return ''; // not snapshotted — see module comment above
-  const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+  const el = fieldElement(field.uid);
   if (!el) return '';
 
   switch (field.kind) {
@@ -751,7 +752,7 @@ export async function revertFieldValue(
 ): Promise<void> {
   if (field.kind === 'file') return; // never touched by undo
 
-  const el = document.querySelector<HTMLElement>(`[data-oca-uid="${field.uid}"]`);
+  const el = fieldElement(field.uid);
   if (!el) throw new Error('element gone (re-render?)');
 
   if (override) {

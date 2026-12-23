@@ -39,8 +39,9 @@ describe('bug report → GitHub issue', () => {
     expect(body).toMatch(/deliberately not included/);
   });
 
-  it('keeps field labels, which are the employer’s wording and the useful part', () => {
-    expect(body).toContain('Expected salary');
+  it('keeps mapping identifiers and omits raw labels and errors', () => {
+    expect(body).not.toContain('Expected salary');
+    expect(body).not.toContain('no match');
     expect(body).toContain('salary.expected');
   });
 

@@ -9,8 +9,7 @@ interface VariantOption {
 // whoever wrote them and nobody else.
 const SHORTCUTS: [string, string][] = [
   ['⌘/Ctrl + D', 'Detect fields'],
-  ['⌘/Ctrl + ⇧ + F', 'Fill all'],
-  ['⌘/Ctrl + ↵', 'Next step'],
+  ['⌘/Ctrl + ⇧ + F', 'Review application'],
 ];
 
 interface Props {
@@ -39,14 +38,14 @@ export function StatusBar({
   const [showShortcuts, setShowShortcuts] = useState(false);
   return (
     <header className="bg-linear-to-r from-indigo-600 to-purple-600 px-4 py-3 text-white shadow-md">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 text-xs font-bold">
             OC
           </div>
           <div>
             <div className="text-sm font-semibold leading-tight">OneClick Apply</div>
-            <div className="flex items-center gap-1.5 text-[10px] text-indigo-100">
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-indigo-100">
               {adapterId ? (
                 <span className="rounded-full bg-white/20 px-2 py-0.5">{adapterId}</span>
               ) : (
@@ -54,7 +53,7 @@ export function StatusBar({
               )}
               <span>{count} fields</span>
               {learnedCount > 0 && (
-                <span title="Answers OneClick has learned and will auto-fill from now on">
+                <span title="Stored answers across profiles. Manage in Training.">
                   · 🧠 {learnedCount} learned
                 </span>
               )}
@@ -70,10 +69,12 @@ export function StatusBar({
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {variants.length > 1 && onSwitchVariant && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {variants.length > 0 && onSwitchVariant && (
             <select
               className="rounded-lg bg-white/15 px-2 py-1 text-[11px] font-medium text-white backdrop-blur transition hover:bg-white/25"
+              aria-label="Active profile"
+              disabled={busy}
               value={activeVariantId ?? ''}
               onChange={(e) => onSwitchVariant(e.target.value)}
             >

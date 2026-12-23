@@ -12,7 +12,7 @@ export function PersonalSection({ draft, setDraft }: SectionProps) {
     }));
 
   return (
-    <Section title="Personal" description="The core identity fields every application asks for.">
+    <Section title="Personal" description="To save, enter first name, last name, email and phone.">
       <div className="grid grid-cols-2 gap-3">
         <Field label="First name">
           <TextInput value={p.firstName} onChange={(v) => setP({ firstName: v })} />

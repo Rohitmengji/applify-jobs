@@ -107,17 +107,15 @@ async function runDetect(): Promise<void> {
     const { fields, adapterId, multiStep } = await resolveAll();
 
     // Discard if a newer detect was triggered while we were resolving
-    if (gen !== generation) return;
+    if (gen !== generation || paused) return;
 
     // Avoid broadcasting if nothing meaningful changed (same field count + same uids)
-    if (fields.length === lastFieldCount && !hasNewFields(fields)) return;
+    const changed = hasNewFields(fields);
+    if (fields.length === lastFieldCount && !changed) return;
     lastFieldCount = fields.length;
 
     onFieldsRef(fields);
     broadcastRef({ type: 'DETECTED', fields, adapterId, multiStep });
-
-    // Auto-fill high-confidence fields if enabled
-    await autoFillFields(fields);
   } catch {
     // Page navigated or DOM is in a weird state — silently ignore
   } finally {
@@ -189,46 +187,7 @@ function onVisChange(): void {
   }
 }
 
-// Track which field UIDs we've already auto-filled on this page (don't re-fill)
-const autoFilledUids = new Set<string>();
-
-/**
- * Auto-fill is DISABLED. The user must explicitly click "Fill all" in the side panel.
- * Auto-detection still runs (shows fields in the panel), but filling only happens on
- * explicit user action. This prevents wrong values being filled into search boxes,
- * unrelated fields, or low-confidence mappings.
- *
- * The only thing auto-detected is GDPR consent checkboxes (harmless, required to proceed).
- */
-async function autoFillFields(_fields: DetectedField[]): Promise<void> {
-  // Only auto-check consent checkboxes (privacy policy, terms) — these are safe
-  autoCheckConsent();
-}
-
-const CONSENT_RE =
-  /\b(privacy\s*policy|data\s*processing|terms\s*(and|&)\s*conditions|consent|gdpr|i\s*agree|i\s*accept|acknowledge)\b/i;
-
-function autoCheckConsent(): void {
-  // Only check consent boxes inside forms (not cookie banners, marketing opt-ins)
-  const checkboxes = document.querySelectorAll<HTMLInputElement>(
-    'form input[type="checkbox"]:not(:checked)',
-  );
-  for (const cb of checkboxes) {
-    if (autoFilledUids.has(cb.getAttribute('data-oca-uid') ?? '')) continue;
-    const label = cb.id ? document.querySelector(`label[for="${cb.id}"]`) : cb.closest('label');
-    const text = (label?.textContent ?? '').trim();
-    // Only consent/privacy checkboxes, NOT marketing ("cookie" removed — too broad)
-    if (CONSENT_RE.test(text)) {
-      cb.click();
-    }
-  }
-}
-
-/**
- * Start the auto-redetect system.
- * @param broadcast - function to send messages to side panel/background
- * @param onFields - callback to update local field state
- */
+// Observe form changes without taking any action on behalf of the applicant.
 export function startAutoDetect(broadcast: BroadcastFn, onFields: FieldsCallback): void {
   broadcastRef = broadcast;
   onFieldsRef = onFields;

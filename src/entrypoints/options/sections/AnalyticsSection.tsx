@@ -42,8 +42,9 @@ export function AnalyticsSection() {
   const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
   const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
 
-  const thisWeek = apps.filter((a) => a.appliedAt > weekAgo);
-  const thisMonth = apps.filter((a) => a.appliedAt > monthAgo);
+  const submitted = apps.filter((a) => a.status !== 'in-progress');
+  const thisWeek = submitted.filter((a) => a.appliedAt > weekAgo);
+  const thisMonth = submitted.filter((a) => a.appliedAt > monthAgo);
 
   // ATS breakdown
   const atsCounts: Record<string, number> = {};
@@ -69,7 +70,7 @@ export function AnalyticsSection() {
     dayLabels.push(label);
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const dayEnd = dayStart + 24 * 60 * 60 * 1000;
-    dayCounts.push(apps.filter((a) => a.appliedAt >= dayStart && a.appliedAt < dayEnd).length);
+    dayCounts.push(submitted.filter((a) => a.appliedAt >= dayStart && a.appliedAt < dayEnd).length);
   }
   const maxDay = Math.max(...dayCounts, 1);
 
@@ -77,15 +78,16 @@ export function AnalyticsSection() {
   const interviews = statusCounts['interview'] ?? 0;
   const offers = statusCounts['offer'] ?? 0;
   const positiveResponses = interviews + offers;
-  const responseRate = apps.length > 0 ? Math.round((positiveResponses / apps.length) * 100) : 0;
+  const responseRate =
+    submitted.length > 0 ? Math.round((positiveResponses / submitted.length) * 100) : 0;
 
   return (
     <Section title="Analytics" description="Your application activity.">
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3 mb-4">
-        <StatCard label="This week" value={String(thisWeek.length)} sub="applications" />
-        <StatCard label="This month" value={String(thisMonth.length)} sub="applications" />
-        <StatCard label="Total" value={String(apps.length)} sub="all time" />
+        <StatCard label="Last 7 days" value={String(thisWeek.length)} sub="applications" />
+        <StatCard label="Last 30 days" value={String(thisMonth.length)} sub="applications" />
+        <StatCard label="Submitted" value={String(submitted.length)} sub="all time" />
       </div>
       <div className="grid grid-cols-3 gap-3 mb-4">
         <StatCard label="Interviews" value={String(interviews)} sub="callbacks" />
@@ -102,7 +104,7 @@ export function AnalyticsSection() {
         <div className="mb-4 rounded border border-slate-700 p-3">
           <h3 className="text-sm font-semibold text-slate-300 mb-2">Funnel</h3>
           <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="font-medium">{apps.length} applied</span>
+            <span className="font-medium">{submitted.length} applied</span>
             <span className="text-gray-300">→</span>
             <span className="font-medium">{interviews} interviews</span>
             <span className="text-gray-300">→</span>

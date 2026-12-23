@@ -80,15 +80,11 @@
           IndexedDB (via Dexie), <strong>on your device only</strong>.
         </li>
         <li>
-          <strong>Learned answers</strong> — when you fill or correct a field, the answer is
-          remembered locally so future forms fill faster. Local only.
+          <strong>Answer memory</strong> is off by default. Enable it to store eligible manual edits locally for matching questions in the current profile. Some answers include the posting origin and path. Pause in the panel and review or delete entries in Training.
         </li>
-        <li>
-          <strong>Application history</strong> — the company/role/URL of applications you fill,
-          stored locally for duplicate detection and your own analytics. Local only.
-        </li>
+        <li>Application history includes company, role, URL and status. With memory enabled it can also store verified answers separately.</li>
       </ul>
-      <p>You can export or delete all of this at any time from the extension's Options page.</p>
+      <p>Profile JSON omits files, other profiles, learned answers, history and keys. Training has a separate export. Settings lets you delete all extension data.</p>
 
       <h2>What leaves your browser</h2>
       <p>Only two things ever leave your browser, and only when you initiate them:</p>
@@ -99,40 +95,14 @@
           on), exactly as if you had typed it.
         </li>
         <li>
-          <strong>Optional AI assist → your chosen AI provider.</strong> If — and only if — you
-          enable AI features and enter your <strong>own</strong> API key (OpenAI or Anthropic), the
-          extension may send a field's label/question plus relevant profile context to that provider
-          to draft an answer or cover letter. This call is made only from the background service
-          worker, only over HTTPS, and only for fields you ask it to help with. Your API key is
-          stored locally and never sent anywhere except your chosen provider. If you don't enable
-          AI, no external calls are made.
+          <strong>Optional AI</strong> actions may send questions, job descriptions, résumé text or profile information to the configured provider. The worker sends your key to the official OpenAI, Google or Anthropic endpoint over HTTPS. Local Ollama needs no key.
         </li>
       </ol>
-
-      <h2>Sensitive data</h2>
-      <ul>
-        <li>
-          <strong>EEO / voluntary self-identification</strong> (gender, race, veteran, disability)
-          defaults to "decline to self-identify" and is
-          <strong>never guessed and never learned.</strong>
-        </li>
-        <li>
-          Government IDs, dates of birth, and financial account numbers are
-          <strong>never learned</strong> for reuse.
-        </li>
-        <li>
-          Passwords are never stored, and the extension never creates accounts or logs in for you.
-        </li>
-      </ul>
-
-      <h2>Human-in-the-loop</h2>
-      <p>
-        The extension <strong>never submits an application for you.</strong> It stops at the review
-        step; you review every field and submit yourself.
-      </p>
+      <h2>Review before filling</h2>
+      <p>Recognized sensitive questions, including salary, consent, eligibility and voluntary disclosures, are left to you. Detection depends on the form’s labels and controls. Avoid typing secrets into free-text answers. Review each step and submit yourself.</p>
 
       <h2>Contact</h2>
-      <p>Questions: <a href="mailto:rohit.mengji@employinc.com">rohit.mengji@employinc.com</a></p>
+      <p>Questions: <a href="mailto:rohitmengjih@gmail.com">rohitmengjih@gmail.com</a></p>
     </main>
   </body>
 </html>

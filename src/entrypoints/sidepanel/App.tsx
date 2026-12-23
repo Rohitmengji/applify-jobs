@@ -13,6 +13,7 @@ import { WizardBanners } from './components/WizardBanners';
 import { SessionNotices } from './components/SessionNotices';
 import { AiToolsDrawer } from './components/AiToolsDrawer';
 import { PreFillFooter } from './components/PreFillFooter';
+import { resumeTarget } from '@/core/engine/policy';
 import { fillTier } from './lib/ui';
 
 export function App() {
@@ -31,7 +32,7 @@ export function App() {
 
   const session = useFillSession({ shell, onClearCoverLetter: clearCoverLetter });
   const { fields, filledMap, adapterId, multiStep, detect, fillAll, wizard } = session;
-  const { runStep } = wizard;
+  const target = resumeTarget(fields);
   const locked = busy || wizard.isRunning;
 
   const {
@@ -68,13 +69,15 @@ export function App() {
   // so a real applicant doesn't hit "Fill" and then get the form rejected on the page for a
   // blank mandatory field they never saw. Files are excluded (the résumé attaches on Fill).
   const requiredEmpty = fields.filter(
-    (f) => f.signals.required && f.kind !== 'file' && (f.value == null || f.value === ''),
+    (f) =>
+      !f.existing && f.signals.required && f.kind !== 'file' && (f.value == null || f.value === ''),
   );
 
   // What the extension is about to do, in the user's terms — shown before they click Fill so
   // nothing is written to their page that they haven't already seen a plain summary of.
   const plan = fields.reduce(
     (acc, f) => {
+      if (f.existing || f.kind === 'file') return acc;
       const tier = fillTier(f, session.threshold);
       if (tier === 'sensitive') acc.sensitive++;
       else if (tier === 'input') acc.input++;
@@ -117,17 +120,11 @@ export function App() {
             fillAll();
           }
           break;
-        case 'enter': // Ctrl/Cmd+Enter → Next Step
-          if (!locked && multiStep) {
-            e.preventDefault();
-            runStep();
-          }
-          break;
       }
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [detect, fillAll, runStep, locked, fields.length, multiStep]);
+  }, [detect, fillAll, locked, fields.length]);
 
   return (
     <div className="flex h-full flex-col bg-slate-900 text-sm text-slate-100">
@@ -142,7 +139,7 @@ export function App() {
         onSwitchVariant={async (id) => {
           const profile = await switchVariant(id);
           if (profile) {
-            session.setActiveVariantId(id);
+            session.setActiveVariantId(id || null);
             detect(); // re-detect with the new profile
           }
         }}
@@ -153,6 +150,35 @@ export function App() {
           height. Everything secondary lives in the fixed footer below so the list is never
           squeezed to a two-row sliver. */}
       <div className="flex min-h-0 flex-1 flex-col">
+        <div className="mx-3 my-2 rounded-lg border border-slate-700 bg-slate-800 p-3 text-xs">
+          <label className="flex items-center gap-2 font-medium text-slate-100">
+            <input
+              type="checkbox"
+              checked={session.rememberEdits}
+              disabled={locked}
+              onChange={(e) => void session.toggleRemember(e.target.checked)}
+            />
+            Remember my answers on this device
+          </label>
+          <p className="mt-1 leading-relaxed text-slate-300">
+            Reuse what you type on detected applications or here for matching questions in this
+            profile. Sensitive questions are skipped. Turn off to pause. Review or delete in
+            Training. With memory enabled, the local tracker also keeps verified answers from each
+            fill.
+          </p>
+          {session.aiReady &&
+            fields.some(
+              (f) => !f.value && !f.existing && fillTier(f) === 'input' && f.kind !== 'file',
+            ) && (
+              <button
+                disabled={locked}
+                className="mt-2 text-indigo-300 underline"
+                onClick={() => void session.mapWithAI()}
+              >
+                Send unanswered questions to AI for suggestions
+              </button>
+            )}
+        </div>
         <JobMatchCard analysis={session.jobMatch} loading={busy} onAnalyze={session.analyzeMatch} />
 
         <WizardBanners
@@ -172,7 +198,7 @@ export function App() {
           sections={session.sections}
           showSummary={showSummary}
           busy={busy}
-          hasFields={fields.length > 0}
+          hasFields={plan.fill > 0 || !!(target && session.selectedResumeId)}
         />
 
         {/* A notice only takes over the panel when there is genuinely nothing to show.
@@ -203,6 +229,7 @@ export function App() {
               threshold={session.threshold}
               answerBank={session.answerBank}
               onChange={session.onChange}
+              onForget={session.forgetAnswer}
               onCommit={session.onCommit}
               onDraft={onDraft}
               onSaveAnswer={session.saveToAnswerBank}
@@ -231,12 +258,6 @@ export function App() {
           onAttachTailored={attachTailored}
           onSaveTailored={saveTailoredToResumes}
           onBatchNavigate={(url) => chrome.tabs.update({ url })}
-          onBatchFill={async () => {
-            await detect();
-            // Small delay for LLM enrichment to finish before filling
-            await new Promise((r) => setTimeout(r, 2000));
-            await fillAll();
-          }}
           showReport={showReport}
           onShowReport={setShowReport}
           adapterId={adapterId}
@@ -280,30 +301,26 @@ export function App() {
           pendingSubmit={session.pendingSubmit}
           submitted={session.submitted}
           onConfirmSubmitted={() => void session.confirmSubmitted()}
-          resumeOptions={session.resumeOptions}
+          resumeOptions={target ? session.resumeOptions : []}
+          destination={target?.signals.label || target?.signals.name || 'Résumé'}
           selectedResumeId={session.selectedResumeId}
           onSelectResume={session.setSelectedResumeId}
         />
 
         <FillButton
           busy={locked}
-          hasFields={fields.length > 0}
+          hasFields={plan.fill > 0 || !!(target && session.selectedResumeId)}
           multiStep={multiStep}
           canUndo={session.canUndo}
-          running={wizard.isRunning}
+
           onFill={fillAll}
-          onFillAndNext={wizard.fillAndNext}
-          onNext={runStep}
-          onRun={wizard.runToReview}
-          onStop={wizard.stopRun}
           onUndo={session.undoLastFill}
         />
 
         {/* Fixed trust statement (§10) — the guardrails are real, but they live in a README
             nobody re-reads at application #47. Never varies by site or session. */}
         <p className="px-3 pb-2 pt-1 text-[9px] leading-snug text-slate-500">
-          Never submits for you. Never guesses on personal or legal questions. Never stores
-          sensitive data.{' '}
+          You review each page and submit the application yourself.{' '}
           <button
             onClick={() => chrome.runtime.openOptionsPage()}
             className="underline hover:text-slate-300"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { readOpenAIKey } from '@/core/llm/importKey';
 import type { Profile } from '@/core/profile.schema';
 import { clearLearned, countLearned, pruneRedundantLearned } from '@/core/storage/learnStore';
 import { getProfile } from '@/core/storage/profileStore';
@@ -12,6 +13,7 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
     setDraft((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
 
   // The LLM key + base URL + provider live in chrome.storage.local (never in the profile, never synced).
+  const [importStatus, setImportStatus] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   type ProviderId = 'openai' | 'anthropic' | 'google' | 'ollama' | '';
@@ -187,12 +189,6 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         onChange={(v) => setS({ llmEnabled: v })}
         label="Enable AI assist (field mapping + answer drafting)"
       />
-      <Toggle
-        checked={s.autoAdvanceWizard}
-        onChange={(v) => setS({ autoAdvanceWizard: v })}
-        label="Auto-advance multi-step wizards to the review step"
-      />
-
       <Field
         label={`Confidence threshold — ${Math.round(s.confidenceThreshold * 100)}%`}
         hint="Fields below this are flagged for review before filling."
@@ -210,8 +206,8 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
 
       <h3 className="pt-2 text-sm font-semibold text-slate-300">AI provider</h3>
       <p className="text-xs text-slate-500">
-        Stored only in this browser (chrome.storage.local). Leave the key blank to use a proxy URL
-        that holds the key server-side.
+        Provider credentials stay in this browser. AI actions send the relevant questions, résumé or
+        job information to the selected provider. Detection runs locally.
       </p>
       {sharedKeyRemoved && (
         <div
@@ -236,6 +232,47 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
           <option value="ollama">Ollama (local, no key required)</option>
         </select>
       </Field>
+      <label className="block text-xs text-slate-300">
+        Import OpenAI key from a local .env file
+        <input
+          type="file"
+          className="mt-1 block max-w-full"
+          onChange={async (e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (!file) return;
+            try {
+              const key = file.size <= 65536 ? readOpenAIKey(await file.text()) : null;
+              if (!key) {
+                setImportStatus(
+                  'Select a small .env file with one OpenAIKey or OPENAI_API_KEY entry.',
+                );
+                return;
+              }
+              await chrome.storage.local.set({
+                llmProvider: 'openai',
+                llmBaseUrl: '',
+                llmModel: '',
+                llmModelCheap: '',
+                llmApiKey: key,
+              });
+              setProvider('openai');
+              setBaseUrl('');
+              setModel('');
+              setModelCheap('');
+              setApiKey(key);
+              setImportStatus(
+                'OpenAI key saved locally. Enable AI assist and save your profile to use it.',
+              );
+            } catch {
+              setImportStatus('Could not save the key.');
+            }
+          }}
+        />
+        <span role="status">{importStatus}</span>
+        Only the OpenAI key is imported. This replaces the current key and restores the OpenAI
+        defaults.
+      </label>
       <Field label="API key">
         <TextInput
           type="password"
@@ -250,7 +287,7 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
         hint={
           activeProvider === 'ollama'
             ? `Default: ${pd.base} — local only. http is permitted for localhost.`
-            : `Default: ${pd.base} (or your proxy).`
+            : `Default: ${pd.base}.`
         }
       >
         <TextInput type="url" value={baseUrl} onChange={saveBase} placeholder={pd.base} />
@@ -445,7 +482,11 @@ export function SettingsSection({ draft, setDraft }: SectionProps) {
           logs, bug reports, and your AI key. It cannot be undone, and there is no copy anywhere
           else — nothing is synced to a server.
         </p>
-        <Button onClick={downloadBackup}>Download a backup first</Button>
+        <Button onClick={downloadBackup}>Download current profile JSON</Button>
+        <p className="text-xs">
+          This excludes file contents, other profiles, remembered answers, history and API keys.
+          Export answers separately from Training.
+        </p>
         {!wiping ? (
           <div>
             <Button variant="danger" onClick={() => setWiping(true)}>

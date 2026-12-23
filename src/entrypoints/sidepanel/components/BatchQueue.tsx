@@ -1,25 +1,33 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   getBatchQueue,
   addToQueue,
   removeFromQueue,
   clearQueue,
-  updateBatchItem,
   type BatchItem,
 } from '@/core/storage/batchQueue';
 
+function validLink(value: string) {
+  try {
+    const u = new URL(value);
+    return (
+      u.protocol === 'https:' &&
+      !u.username &&
+      !u.password &&
+      !/(^|\.)(linkedin|indeed)\./i.test(u.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
 interface Props {
   onNavigate: (url: string) => void;
-  onBatchFill?: () => Promise<void>; // triggers detect+fill on the current page
 }
 
-export function BatchQueue({ onNavigate, onBatchFill }: Props) {
+export function BatchQueue({ onNavigate }: Props) {
   const [queue, setQueue] = useState<BatchItem[]>([]);
   const [input, setInput] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [running, setRunning] = useState(false);
-  const stopRef = useRef(false);
-
   useEffect(() => {
     void getBatchQueue().then(setQueue);
   }, []);
@@ -28,7 +36,7 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
     const urls = input
       .split('\n')
       .map((l) => l.trim())
-      .filter((l) => l.startsWith('http'));
+      .filter(validLink);
     if (urls.length === 0) return;
     const updated = await addToQueue(urls);
     setQueue(updated);
@@ -45,57 +53,7 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
     setQueue([]);
   }, []);
 
-  const runBatch = useCallback(async () => {
-    if (!onBatchFill) return;
-    setRunning(true);
-    stopRef.current = false;
-
-    const items = await getBatchQueue();
-    const queued = items.filter((q) => q.status === 'queued');
-
-    for (const item of queued) {
-      if (stopRef.current) break;
-
-      // Mark in-progress
-      await updateBatchItem(item.id, { status: 'in-progress' });
-      setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: 'in-progress' } : q)));
-
-      try {
-        // Navigate to the job URL
-        onNavigate(item.url);
-
-        // Wait for page load (5s) then trigger detect+fill
-        await new Promise((r) => setTimeout(r, 5000));
-        if (stopRef.current) break;
-
-        await onBatchFill();
-
-        // Wait for fill to settle (3s)
-        await new Promise((r) => setTimeout(r, 3000));
-
-        // Mark filled
-        await updateBatchItem(item.id, { status: 'filled' });
-        setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: 'filled' } : q)));
-      } catch {
-        await updateBatchItem(item.id, { status: 'error' });
-        setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: 'error' } : q)));
-      }
-
-      // Brief pause between jobs to avoid rate limiting
-      if (!stopRef.current) await new Promise((r) => setTimeout(r, 2000));
-    }
-
-    setRunning(false);
-  }, [onBatchFill, onNavigate]);
-
-  const stopBatch = useCallback(() => {
-    stopRef.current = true;
-    setRunning(false);
-  }, []);
-
-  const queued = queue.filter((q) => q.status === 'queued');
-  const filled = queue.filter((q) => q.status === 'filled');
-
+  const queued = queue;
   if (!expanded) {
     return (
       <button
@@ -135,23 +93,7 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
         >
           Add to queue
         </button>
-        {queued.length > 0 && !running && onBatchFill && (
-          <button
-            onClick={runBatch}
-            className="rounded bg-green-600 px-2 py-1 text-[10px] font-medium text-white transition hover:bg-green-700"
-          >
-            {'\u25B6'} Start ({queued.length})
-          </button>
-        )}
-        {running && (
-          <button
-            onClick={stopBatch}
-            className="rounded bg-red-600 px-2 py-1 text-[10px] font-medium text-white transition hover:bg-red-700"
-          >
-            {'\u23F9'} Stop
-          </button>
-        )}
-        {queue.length > 0 && !running && (
+        {queue.length > 0 && (
           <button
             onClick={handleClear}
             className="rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-400 transition hover:bg-slate-700"
@@ -163,7 +105,7 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
 
       {queue.length === 0 ? (
         <p className="text-[10px] text-slate-500">
-          No jobs queued. Paste URLs above to batch-fill multiple applications.
+          No jobs queued. Add HTTPS job links. Open each one to review and fill.
         </p>
       ) : (
         <ul className="max-h-40 space-y-1 overflow-y-auto">
@@ -180,11 +122,15 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
                 {item.status === 'error' && '\u274C'}
               </span>
               <button
+                disabled={!validLink(item.url)}
                 onClick={() => onNavigate(item.url)}
                 className="flex-1 truncate text-left text-indigo-400 hover:underline"
                 title={item.url}
               >
-                {item.title || new URL(item.url).hostname + new URL(item.url).pathname.slice(0, 30)}
+                {!validLink(item.url)
+                  ? 'Unsupported link'
+                  : item.title ||
+                    new URL(item.url).hostname + new URL(item.url).pathname.slice(0, 30)}
               </button>
               <button
                 onClick={() => handleRemove(item.id)}
@@ -196,12 +142,6 @@ export function BatchQueue({ onNavigate, onBatchFill }: Props) {
             </li>
           ))}
         </ul>
-      )}
-
-      {filled.length > 0 && (
-        <p className="mt-2 text-[10px] text-green-400">
-          {filled.length} filled \u2014 review each before submitting.
-        </p>
       )}
     </div>
   );

@@ -26,7 +26,7 @@ async function detectFrames(tabId: number) {
 // A frame that answered but found nothing is not success: SPA and Typeform-style forms
 // render after the script is already listening. Escalating waits catch the lazy ones
 // without making every ordinary page pay the full delay.
-export const RETRY_DELAYS_MS = [1000, 2000, 3000];
+export const RETRY_DELAYS_MS = [200, 400, 800];
 
 /**
  * Detect across every frame of a tab (iframe ATSes), tagging each field with its frameId so

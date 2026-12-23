@@ -51,6 +51,10 @@ export function classifyKind(el: Element): FieldKind {
   if (el instanceof HTMLSelectElement) return 'select-native';
   if (el instanceof HTMLInputElement) {
     switch (el.type) {
+      case 'password':
+      case 'hidden':
+      case 'search':
+        return 'unknown';
       case 'email':
         return 'email';
       case 'tel':

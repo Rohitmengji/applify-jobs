@@ -48,6 +48,8 @@ export interface DetectedField {
   value: string | null; // resolved string value to fill (files handled separately)
   source: FillSource;
   filled: boolean;
+  existing?: boolean;
+  memoryKey?: string;
   error?: string;
   /** Why this mapping was chosen — shown on hover/click for transparency. */
   reason?: string;

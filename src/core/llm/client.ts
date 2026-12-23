@@ -47,11 +47,12 @@ function safeBase(raw: string, provider: LlmProvider): string {
   const defaultUrl = DEFAULT_BASE[provider];
   try {
     const u = new URL(raw || defaultUrl);
-    if (u.protocol === 'https:') return (u.origin + u.pathname).replace(/\/$/, '');
+    if (u.username || u.password || u.search || u.hash) throw new Error('Invalid provider URL');
+    if (provider !== 'ollama' && u.origin === defaultUrl && u.pathname === '/') return defaultUrl;
     // Ollama only — permit http on localhost / 127.0.0.1 / ::1 (no key travels the wire).
     if (
       provider === 'ollama' &&
-      u.protocol === 'http:' &&
+      ['http:', 'https:'].includes(u.protocol) &&
       /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)
     ) {
       return (u.origin + u.pathname).replace(/\/$/, '');
@@ -61,7 +62,7 @@ function safeBase(raw: string, provider: LlmProvider): string {
     throw new Error(
       provider === 'ollama'
         ? 'Invalid Ollama URL — use http://localhost:11434 (or its https equivalent)'
-        : 'Invalid LLM base URL — use an https:// origin',
+        : 'Use the selected provider’s default API endpoint',
     );
   }
 }
@@ -100,6 +101,8 @@ async function getConfig(): Promise<{
   ]);
   const key = (llmApiKey as string).trim();
   const provider = detectProvider(key, llmProvider as string);
+  if (key && provider !== 'ollama' && detectProvider(key) !== provider)
+    throw new Error('Check the provider and API key in Settings.');
   // Ollama is local and keyless — don't require an API key.
   if (!key && provider !== 'ollama')
     throw new Error('No API key configured — add one in Settings.');
@@ -151,6 +154,7 @@ async function callLLM(
     if (provider === 'openai') {
       const res = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST',
+        redirect: 'error',
         signal: controller.signal,
         headers: {
           'content-type': 'application/json',
@@ -173,6 +177,7 @@ async function callLLM(
     if (provider === 'anthropic') {
       const res = await fetch(`${base}/v1/messages`, {
         method: 'POST',
+        redirect: 'error',
         signal: controller.signal,
         headers: {
           'content-type': 'application/json',
@@ -201,6 +206,7 @@ async function callLLM(
         `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
+          redirect: 'error',
           signal: controller.signal,
           headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
@@ -222,6 +228,7 @@ async function callLLM(
     // Ollama (local) — no API key; base is a http://localhost URL vetted by safeBase.
     const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
+      redirect: 'error',
       signal: controller.signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

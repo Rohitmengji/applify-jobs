@@ -1,29 +1,31 @@
+import { getPanelPreferences, sendEdit } from '@/core/messages';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DetectedField, FillSource } from '@/core/types';
 import type { FromContent, ResolvedFill } from '@/core/messages';
-import type { ProfileKey, SavedAnswer } from '@/core/profile.schema';
+import type { SavedAnswer } from '@/core/profile.schema';
 import { getProfile } from '@/core/storage/profileStore';
 import { getFile } from '@/core/storage/blobStore';
-import { recordLearned, countLearned, touchLearned } from '@/core/storage/learnStore';
+import { deleteLearnedEntry, countLearned, touchLearned } from '@/core/storage/learnStore';
 import { markSubmitted } from '@/core/storage/appTracker';
 import { logActivity } from '@/core/storage/activityLog';
-import { saveFillProgress, loadFillProgress } from '@/core/storage/fillProgress';
+import { canFill, excluded, resumeTarget } from '@/core/engine/policy';
 import {
   getVariants,
   getActiveVariantId,
   type ProfileVariant,
 } from '@/core/storage/profileVariants';
-import { learnableEntries } from '@/core/engine/learn';
+
 import { computeProfileCompleteness } from '@/core/engine/completeness';
-import { findDuplicateAnswer } from '@/core/llm/answerBank';
+import { safeAnswer } from '@/core/engine/memory';
+import { isSensitiveLabel } from '@/core/engine/policy';
 import { analyzeJobDescription, type JdAnalysis } from '@/core/engine/jdAnalysis';
 import { sendToFrame, fileToB64, activeTabId, currentWindowId } from '../lib/messaging';
 import { detectPage } from '../lib/detectPage';
 import { fetchPageInfo, loadPageContext } from '../lib/pageContext';
-import { findCoverLetterField, autoDraftCoverLetter } from '../lib/autoCoverLetter';
+
 import { enrichWithLLM } from '../lib/enrich';
-import { recordFillOutcome, verifyFilledValues, type PendingSubmit } from '../lib/fillRecord';
-import { questionText, isSensitiveField } from '../lib/ui';
+import { recordFillOutcome, type PendingSubmit } from '../lib/fillRecord';
+
 import { useWizard } from './useWizard';
 import type { PanelShell } from './usePanelShell';
 
@@ -82,21 +84,12 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
   const [canUndo, setCanUndo] = useState(false);
 
   const detectIdRef = useRef(0); // increments each detect() so a slow run can't clobber a newer one
-  const committedRef = useRef<Map<string, string>>(new Map()); // uid → last value auto-saved
-  // Learn entries from the last bulk fill, held until the user confirms they submitted.
-  const pendingLearnRef = useRef<{ fingerprint: string; key: ProfileKey | null; value: string }[]>(
-    [],
-  );
+  const [rememberEdits, setRememberEdits] = useState(false);
   // Frames touched by the most recent Fill/Fill&Next/wizard step — lets "Undo last fill"
   // target exactly the frames that were written to. Single-level: cleared after an undo, and
   // replaced (not appended) on the next fill so it never grows unbounded across a session.
   const lastFillFramesRef = useRef<Set<number> | null>(null);
 
-  // fillAll's post-fill block reads these, but re-creating the callback whenever they
-  // change would rebuild it on every FIELD_FILLED broadcast mid-fill. Refs keep the
-  // callback stable while still reading what the fill actually produced.
-  const filledMapRef = useRef(filledMap);
-  filledMapRef.current = filledMap;
   const thresholdRef = useRef(threshold);
   thresholdRef.current = threshold;
 
@@ -144,11 +137,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     setJobMatch(null);
     onClearCoverLetter();
     resetWizard();
-    setPendingSubmit(null);
-    setSubmitted(false);
     setPriorSubmissions(null);
-    pendingLearnRef.current = [];
-    committedRef.current.clear();
     lastFillFramesRef.current = null; // fresh page/tab — the old undo snapshot no longer applies
     setCanUndo(false);
 
@@ -162,9 +151,11 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     };
     try {
       const tabId = await activeTabId(windowIdRef.current);
+      if (stale()) return;
       tabIdRef.current = tabId;
 
       const profile = await getProfile();
+      if (stale()) return;
       setThreshold(profile.settings.confidenceThreshold);
       setAnswerBank(profile.answerBank ?? []);
       // Populate resume picker from the multi-doc array
@@ -173,7 +164,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         label: r.label || r.filename,
       }));
       setResumeOptions(resOpts);
-      setSelectedResumeId(profile.documents.defaultResumeId ?? resOpts[0]?.id);
+      setSelectedResumeId(undefined);
       void countLearned().then((n) => {
         if (!stale()) setLearnedCount(n);
       });
@@ -186,15 +177,14 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         }
       });
 
-      // AI features are only usable when the user enabled them AND saved an API key.
-      // Surface that up front so the AI buttons don't fail silently later (see render).
-      const { llmApiKey = '' } = await chrome.storage.local.get('llmApiKey');
-      const aiUsable = profile.settings.llmEnabled && !!llmApiKey;
-      setAiReady(aiUsable);
-
+      const settings = await getPanelPreferences();
+      if (stale()) return;
+      setRememberEdits(settings.rememberEdits);
+      setAiReady(profile.settings.llmEnabled && settings.providerReady);
       // Detect every frame; don't gate on the top frame having a content script — the
       // form may live only inside an iframe (iCIMS). We fail only if NO frame responds (#4).
       const found = await detectPage(tabId);
+      if (stale()) return;
       if (!found) {
         noContent();
         return;
@@ -224,25 +214,6 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       const pageInfo = await fetchPageInfo(tabId);
 
       if (pageInfo) {
-        // Restore saved fill progress (if the user revisits after a crash), then snapshot.
-        try {
-          const saved = await loadFillProgress(pageInfo.url);
-          if (saved) {
-            const savedMap = new Map(saved.fields.map((f) => [f.uid, f]));
-            setFields((prev) =>
-              prev.map((f) => {
-                const s = savedMap.get(f.uid);
-                if (s?.value && !f.value)
-                  return { ...f, value: s.value, source: 'manual' as FillSource };
-                return f;
-              }),
-            );
-          }
-          void saveFillProgress(pageInfo.url, merged);
-        } catch {
-          /* non-critical */
-        }
-
         const ctx = await loadPageContext(pageInfo, found.adapterId, profile);
         if (!stale()) {
           setDuplicate(ctx.duplicate);
@@ -250,58 +221,10 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
           setJobMatch(ctx.jobMatch);
         }
       }
-
-      // Apply LLM mappings — wrapped in try/catch so LLM failures don't wipe fields
-      try {
-        const patches = await enrichWithLLM(merged);
-        if (!stale() && patches.size > 0) {
-          setFields((prev) =>
-            prev.map((f) => {
-              if (f.source === 'manual') return f;
-              const p = patches.get(f.uid);
-              return p
-                ? {
-                    ...f,
-                    mappedKey: p.key,
-                    source: 'llm' as FillSource,
-                    confidence: p.confidence,
-                    value: p.value,
-                  }
-                : f;
-            }),
-          );
-        }
-      } catch {
-        // LLM enrichment failed (no key, network error) — continue with deterministic results
-      }
-
-      // Auto-generate a cover letter for an empty cover-letter box. Requires a saved API
-      // key (aiUsable), not just llmEnabled, so we don't fire a call that will 401.
-      if (aiUsable && pageInfo) {
-        const target = findCoverLetterField(merged);
-        if (target) {
-          const text = await autoDraftCoverLetter(pageInfo);
-          if (text && !stale()) {
-            setFields((prev) =>
-              prev.map((f) =>
-                f.uid === target.uid
-                  ? {
-                      ...f,
-                      value: text,
-                      source: 'llm' as FillSource,
-                      confidence: 0.85,
-                      reason: 'AI-generated cover letter tailored to job',
-                    }
-                  : f,
-              ),
-            );
-          }
-        }
-      }
     } catch {
-      noContent();
+      if (!stale()) noContent();
     } finally {
-      setBusy(false);
+      if (!stale()) setBusy(false);
     }
   }, [
     onClearCoverLetter,
@@ -356,7 +279,29 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
 
   // Live updates broadcast by the content script during fill / wizard runs.
   useEffect(() => {
-    const handler = (msg: FromContent, sender: chrome.runtime.MessageSender) => {
+    const handler = (
+      msg: FromContent | { type: 'EDIT_SAVED'; tabId: number; uid: string },
+      sender: chrome.runtime.MessageSender,
+    ) => {
+      if (msg.type === 'EDIT_SAVED') {
+        if (msg.tabId === tabIdRef.current) {
+          void countLearned().then(setLearnedCount);
+          setFields((fs) =>
+            fs.map((f) =>
+              f.uid === msg.uid
+                ? {
+                    ...f,
+                    value: null,
+                    existing: true,
+                    learnedKey: f.memoryKey,
+                    reason: 'Remembered on this device',
+                  }
+                : f,
+            ),
+          );
+        }
+        return;
+      }
       if (tabIdRef.current != null && sender.tab?.id !== tabIdRef.current) return; // other tab (#5)
       const fid = sender.frameId ?? 0;
       if (msg.type === 'FIELD_FILLED') {
@@ -366,7 +311,10 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         setFields((prev) => {
           const manual = new Map(prev.filter((f) => f.source === 'manual').map((f) => [f.uid, f]));
           const others = prev.filter((f) => (f.frameId ?? 0) !== fid);
-          const incoming = msg.fields.map((f) => ({ ...(manual.get(f.uid) ?? f), frameId: fid }));
+          const incoming = msg.fields.map((f) => ({
+            ...(f.existing || excluded(f) ? f : (manual.get(f.uid) ?? f)),
+            frameId: fid,
+          }));
           return [...others, ...incoming];
         });
         if (msg.adapterId) {
@@ -423,87 +371,80 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       if (tabId == null) return;
       const profile = await getProfile();
 
-      // 1) résumé first, routed to the frame that owns the file field.
-      // Look for explicitly mapped resume fields OR any file input (most file inputs on
-      // job applications ARE resume uploads).
-      const resumeField =
-        fields.find((f) => f.mappedKey === 'documents.resume') ??
-        fields.find((f) => f.kind === 'file'); // fallback: first file input = resume
+      if ((await getActiveVariantId()) !== activeVariantId) {
+        setNotice('The active profile changed. Detect again to review the correct answers.');
+        return;
+      }
+      const resumeField = resumeTarget(fields);
       let attachedResume = false;
-      // Resolve the blob to attach: use the side-panel-selected resume (multi-doc) first,
-      // then fall back to the default, then to legacy resumeBlobId (migration compat).
-      const pickId = selectedResumeId ?? profile.documents.defaultResumeId;
-      const resumeDoc = profile.documents.resumes?.find((r) => r.id === pickId);
-      const resumeBlobId = resumeDoc?.blobId ?? profile.documents.resumeBlobId;
+      const resumeBlobId = profile.documents.resumes.find((r) => r.id === selectedResumeId)?.blobId;
       if (resumeField && resumeBlobId) {
         const file = await getFile(resumeBlobId);
         if (file) {
           const b64 = await fileToB64(file);
-          await sendToFrame(tabId, resumeField.frameId ?? 0, {
+          const response = await sendToFrame(tabId, resumeField.frameId ?? 0, {
             type: 'FILL_FILE',
             uid: resumeField.uid,
             filename: file.name,
             mime: file.type,
             b64,
           });
-          attachedResume = true;
+          attachedResume = response?.type === 'FIELD_FILLED' && response.ok;
         }
       }
 
-      // Let a résumé-parse prefill settle before filling the rest, so our values win (§25, #18).
-      if (attachedResume) await new Promise((r) => setTimeout(r, 1200));
+      if (selectedResumeId)
+        setNotice(
+          attachedResume
+            ? 'Résumé attached. Check the upload on the page.'
+            : 'Could not verify the résumé. Attach it on the page.',
+        );
+      if (attachedResume) {
+        setSelectedResumeId(undefined);
+        await new Promise((r) => setTimeout(r, 1200));
+        if ((await guardedTab()) !== tabId) return;
+      }
 
       // 2) everything else, grouped per frame.
       const byFrame = new Map<number, ResolvedFill[]>();
       for (const f of fields) {
-        if (f.value == null || f.mappedKey === 'documents.resume') continue;
+        if (!canFill(f, thresholdRef.current) || !f.value) continue;
         const fid = f.frameId ?? 0;
         const list = byFrame.get(fid) ?? [];
         list.push({ uid: f.uid, value: f.value });
         byFrame.set(fid, list);
       }
-      for (const [fid, list] of byFrame) {
-        await sendToFrame(tabId, fid, { type: 'FILL', fields: list });
-      }
-      // Remember exactly which frames this Fill touched, so "Undo last fill" can target
-      // them precisely (and nothing else) — replaces any previous snapshot (single-level).
-      rememberFrames(new Set(byFrame.keys()));
-
-      // 3) repeatable sections (Work Experience / Education). Routed to the adapter frame;
-      // a no-op on ATSs without a section spec. Bounded + timeout-guarded in the content
-      // script, so this can't hang the fill. Best-effort — don't block the rest on it.
-      try {
-        const r = await sendToFrame(tabId, adapterFrameRef.current, { type: 'FILL_SECTIONS' });
-        if (r.type === 'SECTIONS_RESULT') {
-          setSections({
-            exp: r.experience,
-            edu: r.education,
-            expFound: r.expFound,
-            eduFound: r.eduFound,
-          });
-        }
-      } catch {
-        /* section fill failed / port closed — non-critical */
-      }
-
-      // Learning engine: remember how the user resolved custom/corrected fields so the
-      // next form with that field auto-fills (source 'learned') without re-asking. Skip
-      // fields already auto-saved on blur this session (committedRef) so their `uses` count
-      // isn't double-incremented by this Fill.
-      const notYetLearned = fields.filter(
-        (f) => committedRef.current.get(f.uid) !== (f.value ?? '').trim(),
+      const results: FilledMap = {};
+      await Promise.all(
+        Array.from(byFrame, async ([fid, list]) => {
+          const r = await sendToFrame(tabId, fid, { type: 'FILL', fields: list }).catch(() => null);
+          for (const { uid } of list)
+            results[uid] = (r?.type === 'FILL_RESULT' && r.results[uid]) || {
+              ok: false,
+              error: 'Could not verify. Check the page.',
+            };
+        }),
       );
-      // Success-gated: a bulk fill is a *guess* until the user actually submits it. Writing
-      // these now is how the store fills up with values nobody ever reviewed — which then
-      // auto-fill confidently on the next form. Held until "Mark as submitted". Fields the
-      // user edited by hand are already learned on blur (onCommit); those are reviewed by
-      // definition and don't wait.
-      pendingLearnRef.current = learnableEntries(notYetLearned, await getProfile());
+      if (tabIdRef.current !== tabId) return;
+      setFilledMap(results);
+      setFields((current) =>
+        current.map((f) => (results[f.uid]?.ok ? { ...f, existing: true, value: null } : f)),
+      );
+      rememberFrames(
+        new Set(
+          [...byFrame]
+            .filter(([, list]) => list.some((r) => results[r.uid]?.ok))
+            .map(([fid]) => fid),
+        ),
+      );
+      if (!Object.values(results).some((r) => r.ok) && !attachedResume) return;
 
       // An answer that just filled a field has proved itself useful; eviction goes by last
       // use, so this is what keeps a long-serving answer from being dropped for a recent one.
       void touchLearned(
-        fields.filter((f) => f.source === 'learned' && f.learnedKey).map((f) => f.learnedKey!),
+        fields
+          .filter((f) => results[f.uid]?.ok && f.source === 'learned' && f.learnedKey)
+          .map((f) => f.learnedKey!),
         // Bookkeeping only — losing a timestamp must never cost the user their fill.
       ).catch(() => {});
 
@@ -513,10 +454,11 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
         const pending = await recordFillOutcome({
           tabId,
           fields,
+          rememberEdits,
           adapterId,
           step: currentWizardStep(),
           threshold: thresholdRef.current,
-          filled: filledMapRef.current,
+          filled: results,
         });
         if (pending) {
           setPendingSubmit(pending);
@@ -525,25 +467,8 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
       } catch {
         /* page info extraction failed — non-critical */
       }
-
-      // Post-fill verification: after a delay, read back DOM values to detect fills that
-      // silently reverted (React re-render, framework override). Non-blocking; just warns.
-      const filledUids = fields
-        .filter((f) => f.value != null && f.kind !== 'file')
-        .map((f) => f.uid);
-      if (filledUids.length > 0 && tabIdRef.current != null) {
-        const verifyTabId = tabIdRef.current;
-        setTimeout(async () => {
-          try {
-            const rowErrors = await verifyFilledValues(verifyTabId, filledUids);
-            if (Object.keys(rowErrors).length > 0) {
-              setFilledMap((m) => ({ ...m, ...rowErrors }));
-            }
-          } catch {
-            /* frame gone or extension reloaded — non-critical */
-          }
-        }, 1500);
-      }
+    } catch {
+      setNotice('Fill interrupted. Check the page before trying again.');
     } finally {
       setBusy(false);
     }
@@ -551,9 +476,11 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     fields,
     adapterId,
     selectedResumeId,
+    activeVariantId,
+    rememberEdits,
     guardedTab,
     rememberFrames,
-    adapterFrameRef,
+    setNotice,
     currentWizardStep,
     setBusy,
     tabIdRef,
@@ -614,105 +541,146 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     }
   }, [guardedTab, setBusy, tabIdRef]);
 
-  // Save an AI-drafted answer to the answer bank so it's reused next time.
-  const saveToAnswerBank = useCallback(async (question: string, answer: string) => {
-    if (!question || !answer) return;
-    const profile = await getProfile();
-    const already = profile.answerBank.some(
-      (a) => a.questionPattern.toLowerCase() === question.toLowerCase(),
-    );
-    if (already) return;
-
-    // Dedup: if a near-identical question already exists, update its answer instead of
-    // creating a duplicate entry. This keeps the bank clean across slight label variants.
-    const dup = findDuplicateAnswer(question, profile.answerBank, 0.85);
-    let updatedBank;
-    if (dup) {
-      // Merge: update the existing entry's answer (latest wins)
-      updatedBank = profile.answerBank.map((a) => (a.id === dup.id ? { ...a, answer } : a));
-    } else {
-      const entry = {
-        id: crypto.randomUUID(),
-        questionPattern: question,
-        answer,
-        tags: [],
-      };
-      updatedBank = [...profile.answerBank, entry];
+  // Saving to the profile is explicit and independent of local edit memory.
+  const saveToAnswerBank = async (question: string, answer: string) => {
+    if (!question || isSensitiveLabel(question) || !safeAnswer(answer)) {
+      setNotice('This answer cannot be saved to the profile.');
+      return;
     }
-    const updated = { ...profile, answerBank: updatedBank };
-    const { saveProfile } = await import('@/core/storage/profileStore');
-    await saveProfile(updated);
-    setAnswerBank(updated.answerBank);
-  }, []);
-
-  // The user confirms they submitted. This is the extension's only evidence that a fill was
-  // actually right, so it's what promotes the tracker entry and commits the held learn
-  // entries from that fill (§P5/P6).
-  const confirmSubmitted = useCallback(async () => {
-    if (!pendingSubmit) return;
-    setSubmitted(true);
     try {
-      await markSubmitted(pendingSubmit.url);
-      if (pendingLearnRef.current.length) {
-        await recordLearned(pendingLearnRef.current, adapterId, 'engine');
-        pendingLearnRef.current = [];
-        setLearnedCount(await countLearned());
+      if ((await getActiveVariantId()) !== activeVariantId) {
+        setNotice('The profile changed. Detect again before saving.');
+        return;
       }
+      const profile = await getProfile();
+      const match = profile.answerBank.find(
+        (a) => a.questionPattern.trim().toLowerCase() === question.trim().toLowerCase(),
+      );
+      const updatedBank = match
+        ? profile.answerBank.map((a) => (a.id === match.id ? { ...a, answer } : a))
+        : [
+            ...profile.answerBank,
+            { id: crypto.randomUUID(), questionPattern: question, answer, tags: [] },
+          ];
+      const { saveProfile } = await import('@/core/storage/profileStore');
+      await saveProfile({ ...profile, answerBank: updatedBank });
+      setAnswerBank(updatedBank);
+      setNotice('Saved to your profile answer bank.');
     } catch {
-      /* non-critical — the tracker/learn store is best-effort */
+      setNotice('Could not save this answer. Complete and save your profile first.');
     }
-  }, [pendingSubmit, adapterId]);
+  };
 
-  // Persist a user's answer/edit the MOMENT they commit it (blur after typing, or picking a
-  // dropdown/checkbox), so it's reused on future forms even if they never click "Fill all".
-  // - Learned store: every committed field (structured or custom) → auto-fills next time.
-  // - Answer bank: free-text questions → reusable saved answers.
-  // Protected/blank/search fields are filtered inside learnableEntries. Wizard steps are
-  // covered too: an edit on step 1 is saved on blur, before the user ever advances.
-  const onCommit = useCallback(
-    async (field: DetectedField, value: string): Promise<boolean> => {
-      const v = (value ?? '').trim();
-      if (!v) return false;
-      if (committedRef.current.get(field.uid) === v) return false; // already saved this exact value
-      committedRef.current.set(field.uid, v);
-
-      const edited: DetectedField = { ...field, value: v, source: 'manual' };
-      let learned = false;
-      try {
-        const entries = learnableEntries([edited], await getProfile());
-        if (entries.length) {
-          // If this field was pre-filled from a learned answer, the edit is a *correction*:
-          // the entry that produced the wrong value has to go, or it keeps fuzzy-matching
-          // future forms and the user re-corrects it on every application.
-          const superseded = field.learnedKey ? [field.learnedKey] : [];
-          await recordLearned(entries, adapterId, 'user', superseded);
-          setLearnedCount(await countLearned()); // reflect the newly-remembered answer live
-          learned = true;
-        }
-      } catch {
-        /* non-critical */
-      }
-
-      const isFreeText =
-        field.mappedKey === 'freeText' ||
-        field.mappedKey === 'documents.coverLetter' ||
-        (field.mappedKey === null && (field.kind === 'textarea' || field.kind === 'text'));
-      const label = questionText(field);
-      // Only bank substantial free-text answers (short/structured values live in the learned
-      // store, not the answer bank). saveToAnswerBank de-dups by question.
-      // A protected disclosure is never banked: banking it would resurface it as a suggested
-      // answer on every future form, which is the opposite of leaving it to the user.
-      if (isFreeText && !isSensitiveField(field) && label.length >= 5 && v.length >= 15) {
-        await saveToAnswerBank(label, v);
-        learned = true;
-      }
-      return learned;
-    },
-    [adapterId, saveToAnswerBank],
-  );
+  const confirmSubmitted = async () => {
+    if (!pendingSubmit) return;
+    try {
+      if (!(await markSubmitted(pendingSubmit.url))) throw new Error('Application unavailable');
+      setSubmitted(true);
+    } catch {
+      setNotice('Could not save the submission. Please try again.');
+    }
+  };
+  const forgetAnswer = async (field: DetectedField) => {
+    const key = field.learnedKey;
+    if (!key?.startsWith('manual/')) return;
+    try {
+      await deleteLearnedEntry(key);
+      setFields((fs) =>
+        fs.map((f) =>
+          f.learnedKey === key
+            ? {
+                ...f,
+                learnedKey: undefined,
+                reason: undefined,
+                value: null,
+                source: 'none',
+                confidence: 0,
+              }
+            : f,
+        ),
+      );
+      setLearnedCount(await countLearned());
+      setNotice('Forgot this answer. Existing page values and tracker history are unchanged.');
+    } catch {
+      setNotice('Could not forget this answer. Please retry in Training.');
+    }
+  };
+  const onCommit = async (field: DetectedField, value: string) => {
+    if (!rememberEdits || !field.memoryKey || excluded(field) || !value.trim()) return false;
+    const r = await sendEdit({
+      type: 'REMEMBER_EDIT',
+      key: field.memoryKey,
+      value,
+      uid: field.uid,
+    }).catch(() => null);
+    if (r?.saved) {
+      setLearnedCount(await countLearned());
+      setFields((fs) =>
+        fs.map((f) =>
+          f.uid === field.uid && f.memoryKey === field.memoryKey
+            ? { ...f, learnedKey: field.memoryKey }
+            : f,
+        ),
+      );
+    }
+    return !!r?.saved;
+  };
+  const toggleRemember = async (enabled: boolean) => {
+    // The switch reflects the click immediately. Lock actions until storage and
+    // the page agree on whether edits may be remembered.
+    setRememberEdits(enabled);
+    setBusy(true);
+    try {
+      await chrome.storage.local.set({ rememberEdits: enabled });
+    } catch {
+      setRememberEdits(rememberEdits);
+      setBusy(false);
+      setNotice('Unable to update answer memory. The previous setting is still active.');
+      return;
+    }
+    const current = fields;
+    await detect();
+    setFields((fs) =>
+      fs.map((f) => {
+        const old = current.find((x) => x.uid === f.uid && x.source === 'manual');
+        return old && !f.existing && !excluded(f)
+          ? { ...f, value: old.value, source: 'manual', confidence: 1 }
+          : f;
+      }),
+    );
+  };
+  const mapWithAI = async () => {
+    if (!aiReady) return;
+    setBusy(true);
+    try {
+      const patches = await enrichWithLLM(fields);
+      setFields((fs) =>
+        fs.map((f) => {
+          const p = patches.get(f.uid);
+          return p && !f.existing && !f.value && f.source !== 'manual'
+            ? {
+                ...f,
+                mappedKey: p.key,
+                value: p.value,
+                confidence: p.confidence,
+                source: 'llm',
+                reason: 'AI suggestion. Review before using.',
+              }
+            : f;
+        }),
+      );
+      if (!patches.size) setNotice('No new AI suggestions.');
+    } catch {
+      setNotice('AI could not map the questions. Check Settings.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return {
-    // state
+    rememberEdits,
+    toggleRemember,
+    mapWithAI,
     fields,
     adapterId,
     multiStep,
@@ -743,6 +711,7 @@ export function useFillSession({ shell, onClearCoverLetter }: Options) {
     analyzeMatch,
     applyResolved,
     onChange,
+    forgetAnswer,
     onCommit,
     saveToAnswerBank,
     confirmSubmitted,

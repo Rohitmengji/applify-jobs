@@ -81,12 +81,12 @@ describe('fillTier', () => {
     expect(fillTier(f)).toBe('sensitive');
   });
 
-  it('does not treat work authorization as sensitive — it is filled from the profile', () => {
+  it('leaves work authorization to the applicant even if a default profile value exists', () => {
     const f = withValue(field({ label: 'Are you authorized to work in the US?' }), {
       mappedKey: 'workAuth.authorizedToWork',
       confidence: 0.95,
     });
-    expect(fillTier(f)).toBe('ok');
+    expect(fillTier(f)).toBe('sensitive');
   });
 
   it('separates confident fills from ones worth a look', () => {

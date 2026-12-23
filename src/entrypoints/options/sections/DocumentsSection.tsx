@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { putBlob, deleteBlob } from '@/core/storage/blobStore';
+import { putBlob } from '@/core/storage/blobStore';
 import { parseResumeText, applyParsedResume, mergeExtractedResume } from '@/core/parser/resume';
 import { sendTypedToBackground } from '@/core/messages';
 import type { StoredDoc } from '@/core/profile.schema';
@@ -42,7 +42,6 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
   };
 
   const removeResume = async (doc: StoredDoc) => {
-    await deleteBlob(doc.blobId);
     setDraft((d) => {
       const resumes = d.documents.resumes.filter((r) => r.id !== doc.id);
       const defaultResumeId =
@@ -68,7 +67,6 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
   };
 
   const removeCoverLetter = async (doc: StoredDoc) => {
-    await deleteBlob(doc.blobId);
     setDraft((d) => {
       const coverLetters = d.documents.coverLetters.filter((c) => c.id !== doc.id);
       const defaultCoverLetterId =
@@ -82,7 +80,7 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
   return (
     <Section
       title="Documents"
-      description="Stored locally in your browser (IndexedDB) — never uploaded."
+      description="Stored in this browser. Save your profile to confirm removals. AI extraction sends the text to your provider."
     >
       <DocList
         title="Résumés"
@@ -110,7 +108,9 @@ export function DocumentsSection({ draft, setDraft }: SectionProps) {
         onApply={(text) => setDraft((d) => applyParsedResume(d, parseResumeText(text)))}
         onApplyAI={async (text) => {
           const res = await sendTypedToBackground({ type: 'LLM_EXTRACT_RESUME', text });
-          if (res?.type === 'LLM_EXTRACT_RESULT') {
+          if (res?.type !== 'LLM_EXTRACT_RESULT' || !res.data || res.error)
+            throw new Error('Extraction unavailable');
+          {
             setDraft((d) => mergeExtractedResume(d, res.data));
           }
         }}

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Section, Button, type SectionProps } from '../components/ui';
 import { getProfile, saveProfile } from '@/core/storage/profileStore';
 import {
-  recordLearned,
   exportLearned,
   importLearned,
   getLearned,
@@ -11,11 +10,12 @@ import {
   updateLearnedValue,
   isRedundantLearned,
 } from '@/core/storage/learnStore';
+import { isSensitiveLabel } from '@/core/engine/policy';
+import { ProfileSchema } from '@/core/profile.schema';
 import { GLOBAL_SCOPE } from '@/core/engine/learn';
 import type { LearnedEntry } from '@/core/engine/learn';
 
-// The 50 most common job application questions across all ATS platforms.
-// Answer these ONCE and they auto-fill everywhere via the learning engine.
+// The Training picker omits questions reserved for the applicant.
 const COMMON_QUESTIONS: { id: string; question: string; hint: string; kind: string }[] = [
   // Work authorization
   {
@@ -777,11 +777,12 @@ const COMMON_QUESTIONS: { id: string; question: string; hint: string; kind: stri
     hint: 'Team structure, growth path, tech decisions, culture',
     kind: 'textarea',
   },
-];
+].filter((q) => !isSensitiveLabel(q.question));
 
-export function TrainingSection({ draft }: SectionProps) {
+export function TrainingSection({ draft, setDraft }: SectionProps) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Load existing answers from answer bank on mount
@@ -797,7 +798,24 @@ export function TrainingSection({ draft }: SectionProps) {
   }, [draft.answerBank]);
 
   const updateAnswer = (id: string, value: string) => {
-    setAnswers((prev) => ({ ...prev, [id]: value }));
+    setSaveStatus('');
+    const question = COMMON_QUESTIONS.find((q) => q.id === id)?.question;
+    if (!question) return;
+    const uid = crypto.randomUUID();
+    setDraft((d) => {
+      const existing = d.answerBank.find(
+        (a) => a.questionPattern.toLowerCase() === question.toLowerCase(),
+      );
+      const answerBank = d.answerBank.filter((a) => a !== existing);
+      if (value.trim())
+        answerBank.push({
+          id: existing?.id ?? uid,
+          questionPattern: question,
+          answer: value,
+          tags: existing?.tags ?? [],
+        });
+      return { ...d, answerBank };
+    });
     setSaved(false);
   };
 
@@ -805,46 +823,18 @@ export function TrainingSection({ draft }: SectionProps) {
     setSaving(true);
     try {
       const profile = await getProfile();
-      const newBank = [...profile.answerBank];
-      const learnEntries: { fingerprint: string; key: null; value: string }[] = [];
-
-      for (const q of COMMON_QUESTIONS) {
-        const answer = answers[q.id]?.trim();
-        if (!answer) continue;
-
-        // Add to answer bank (dedup by question)
-        const existing = newBank.findIndex(
-          (a) => a.questionPattern.toLowerCase() === q.question.toLowerCase(),
+      const newBank = [...draft.answerBank];
+      const valid = ProfileSchema.safeParse({ ...profile, answerBank: newBank });
+      if (valid.success) {
+        await saveProfile(valid.data);
+        setSaved(true);
+        setSaveStatus('Training answers saved. Save your profile to keep any other edits.');
+      } else
+        setSaveStatus(
+          'Answers added to this draft. Complete your profile and save it to keep them.',
         );
-        if (existing >= 0) {
-          newBank[existing] = { ...newBank[existing], answer };
-        } else {
-          newBank.push({
-            id: crypto.randomUUID(),
-            questionPattern: q.question,
-            answer,
-            tags: [],
-          });
-        }
-
-        // Also record as learned entries (multiple fingerprints for fuzzy matching)
-        const label = q.question
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, ' ')
-          .trim();
-        learnEntries.push({ fingerprint: `${q.kind}|${label}`, key: null, value: answer });
-        // Also without question mark and with shorter form
-        const short = label.replace(/\?/g, '').trim();
-        if (short !== label) {
-          learnEntries.push({ fingerprint: `${q.kind}|${short}`, key: null, value: answer });
-        }
-      }
-
-      await saveProfile({ ...profile, answerBank: newBank });
-      if (learnEntries.length > 0) {
-        await recordLearned(learnEntries, null);
-      }
-      setSaved(true);
+    } catch {
+      setSaveStatus('Could not save answers. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -855,9 +845,10 @@ export function TrainingSection({ draft }: SectionProps) {
   return (
     <Section
       title="Training"
-      description={`Answer these common questions ONCE. They'll auto-fill on every future application. (${answeredCount}/${COMMON_QUESTIONS.length} answered)`}
+      description={`Save reusable answers for matching questions in this profile. (${answeredCount}/${COMMON_QUESTIONS.length} answered)`}
     >
       <div className="mb-3 flex items-center gap-3">
+        <p role="status">{saveStatus}</p>
         <Button onClick={saveAll} disabled={saving}>
           {saving ? 'Saving...' : saved ? 'Saved ✓' : 'Save All Answers'}
         </Button>
@@ -869,10 +860,13 @@ export function TrainingSection({ draft }: SectionProps) {
       <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-2">
         {COMMON_QUESTIONS.map((q) => (
           <div key={q.id} className="rounded-lg border border-slate-600 p-3">
-            <label className="block text-xs font-medium text-slate-200 mb-1">{q.question}</label>
+            <label htmlFor={q.id} className="block text-xs font-medium text-slate-200 mb-1">
+              {q.question}
+            </label>
             <p className="text-[10px] text-slate-500 mb-1.5">{q.hint}</p>
             {q.kind === 'textarea' ? (
               <textarea
+                id={q.id}
                 value={answers[q.id] ?? ''}
                 onChange={(e) => updateAnswer(q.id, e.target.value)}
                 rows={3}
@@ -882,6 +876,7 @@ export function TrainingSection({ draft }: SectionProps) {
             ) : (
               <input
                 type="text"
+                id={q.id}
                 value={answers[q.id] ?? ''}
                 onChange={(e) => updateAnswer(q.id, e.target.value)}
                 className="w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-300 focus:border-indigo-300"
@@ -1094,9 +1089,8 @@ function LearnedEntriesViewer() {
         <div>
           <h3 className="text-sm font-semibold text-slate-300">Learned answers</h3>
           <p className="text-[11px] text-slate-500">
-            Answers OneClick captured from your edits — in the side panel or straight on a job page.
-            Each is keyed by the field&apos;s label + type, so the same question auto-fills on
-            future forms.
+            Review your saved edits here. Matching uses the question, control type and profile. Some
+            answers are limited to one posting. Older entries without a profile are kept for review.
           </p>
         </div>
         <span className="shrink-0 text-[11px] text-slate-500">
@@ -1174,7 +1168,7 @@ function LearnedEntriesViewer() {
       {sorted.length === 0 ? (
         <p className="py-3 text-center text-[11px] text-slate-500">
           {rows.length === 0
-            ? 'No learned answers yet. Type into any field in the side panel — your answer is captured on blur.'
+            ? 'Enable Remember my answers in the side panel to save answers from detected applications.'
             : 'No entries match this filter.'}
         </p>
       ) : (

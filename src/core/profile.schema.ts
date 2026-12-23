@@ -152,8 +152,8 @@ export const ProfileSchema = z.object({
   projects: z.array(ProjectSchema).default([]),
   settings: z
     .object({
-      llmEnabled: z.boolean().default(true),
-      autoAdvanceWizard: z.boolean().default(true),
+      llmEnabled: z.boolean().default(false),
+      autoAdvanceWizard: z.boolean().default(false),
       confidenceThreshold: z.number().min(0).max(1).default(0.6),
     })
     .default({}),

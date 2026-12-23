@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import type { DetectedField } from '@/core/types';
 import { sendTypedToBackground } from '@/core/messages';
+import { totalExperienceYears } from '@/core/engine/values';
 import { getProfile } from '@/core/storage/profileStore';
-import { coerceValueForField, extractNumber } from '@/core/engine/fill';
+import { coerceValueForField } from '@/core/engine/fill';
 import { sendToFrame } from '../lib/messaging';
 import { questionText, isSensitiveField } from '../lib/ui';
 
@@ -25,7 +26,7 @@ export function isNumericQuestion(field: DetectedField): boolean {
  */
 export function isDraftable(f: DetectedField): boolean {
   if (f.value) return false; // already has a value
-  if (isSensitiveField(f)) return false; // never draft a protected question
+  if (f.existing || isSensitiveField(f)) return false; // never draft a protected question
   if (f.kind !== 'textarea' && f.kind !== 'text') return false;
   // Skip fields that are clearly structured (name, email, etc.)
   if (f.mappedKey && f.mappedKey !== 'freeText' && f.mappedKey !== 'documents.coverLetter')
@@ -78,32 +79,18 @@ export function useLlmDrafting({
 
       // NUMBER fields (years of experience, etc.) — compute directly, don't call LLM
       if (isNumericQuestion(field)) {
-        const profile = await getProfile();
-        const label = question.toLowerCase();
-        if (/years?.*(experience|exp)|experience.*years?|total.*experience/i.test(label)) {
-          if (profile.experience.length > 0) {
-            const earliest = profile.experience
-              .filter((e) => !!e.startDate)
-              .map((e) => parseInt(e.startDate!.slice(0, 4), 10))
-              .filter((y) => !isNaN(y))
-              .sort()[0];
-            if (earliest) {
-              const years = new Date().getFullYear() - earliest;
-              applyResolved(field.uid, String(years), 'heuristic');
-              return null;
-            }
+        if (
+          /^(total )?(years? of (professional |work )?experience|experience in years)[?* ]*$/i.test(
+            question.trim(),
+          )
+        ) {
+          const years = totalExperienceYears(await getProfile());
+          if (years != null) {
+            applyResolved(field.uid, String(Math.round(years)), 'heuristic');
+            return null;
           }
         }
-        // For other number fields, ask LLM but instruct it to return ONLY a number
-        const res = await sendTypedToBackground({
-          type: 'LLM_DRAFT_ANSWER',
-          uid: field.uid,
-          question: `[FIELD TYPE: number - respond with ONLY a single number, no text] ${question}`,
-        }).catch(() => null);
-        if (res?.type !== 'LLM_DRAFT_RESULT') return fail('The AI request could not be sent.');
-        if (!res.answer) return fail(res.error ?? 'The AI returned no answer.');
-        applyResolved(field.uid, extractNumber(res.answer), 'llm');
-        return null;
+        return fail('Enter the number for this question. Enable Remember my answers to reuse it.');
       }
 
       // SHORT text fields (name-like, single-word answers) — instruct LLM to be brief

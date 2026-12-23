@@ -13,12 +13,8 @@ do not include analytics or tracking.
   synced to our servers (we have none).
 - **Your résumé / cover letter files** — stored as bytes in your browser's IndexedDB
   (via Dexie), **on your device only**.
-- **Learned answers** — when you fill or correct a field, the answer is remembered locally
-  (`chrome.storage.local`) so future forms fill faster. Local only.
-- **Application history** — the company/role/URL of applications you fill, stored locally for
-  duplicate detection and your own analytics. Local only.
-
-You can export or delete all of this at any time from the extension's Options page.
+- **Answer memory** is off by default. Once enabled it stores eligible edits made in the panel or on detected job applications. Entries include a normalized question, control type, profile, answer and usage metadata. Some answers also include the posting origin and path. Pause using the side panel. Review, edit or forget answers in Training.
+- **Application history** stores the company, role, URL and status of jobs you fill. With memory enabled the tracker can also keep verified answers. Deleting a remembered answer leaves the separate application record intact.
 
 ## What leaves your browser
 
@@ -28,8 +24,7 @@ Only two things ever leave your browser, and only when you initiate them:
    employer's own application form (the page you're on), exactly as if you had typed it.
 2. **Optional AI assist → your chosen AI provider.** If — and only if — you enable AI features
    and configure a provider, the extension may send a field's label/question plus relevant
-   profile context to that provider to draft an answer or cover letter. You choose the
-   provider in Settings:
+   profile context, résumé text, contact details and job descriptions for actions you request.
    - **OpenAI, Anthropic, or Google Gemini** — requires your **own** API key, sent only to
      that provider's official HTTPS endpoint.
    - **Ollama (local)** — runs entirely on your own machine (`http://localhost:11434` by
@@ -42,15 +37,7 @@ Only two things ever leave your browser, and only when you initiate them:
 
 ## Sensitive data
 
-- **EEO / voluntary self-identification** (gender, race, veteran, disability) defaults to
-  "decline to self-identify" and is **never guessed and never learned.**
-- Government IDs, dates of birth, and financial account numbers are **never learned** for reuse.
-- Passwords are never stored, and the extension never creates accounts or logs in for you.
-
-## Human-in-the-loop
-
-The extension **never submits an application for you.** It stops at the review step; you
-review every field and submit yourself.
+The extension filters recognized sensitive fields, including EEO disclosures, government IDs, financial accounts, salary, work authorization and consent. You handle these on the application page. Detection uses labels and control metadata. Avoid entering secrets into free-text answers. Review all steps and submit yourself.
 
 ## Deleting your data
 
@@ -58,25 +45,12 @@ Settings → **Danger zone** → **Delete all my data** removes everything in on
 profile and every saved variant, résumés and cover letters, remembered answers, saved
 answers, application history, activity and usage logs, bug reports, and your AI key. Both
 extension storage areas are cleared wholesale and the IndexedDB database is dropped, so
-nothing survives — including data written by a feature added after this policy was
-written. It is irreversible, so the same panel offers a JSON backup first.
+the operation is irreversible. Profile JSON excludes files, other profiles, remembered answers, history and keys. Training has a separate export for remembered answers. Deletion cannot recall submissions, provider requests or downloaded exports.
 
-Uninstalling the extension also removes everything, because there is nothing stored
-anywhere else.
+## Local data
 
-## How your data is protected at rest
-
-Stored data is not separately encrypted by the extension, and this is deliberate. Chrome
-isolates extension storage so other extensions and web pages cannot read it, and the
-underlying disk is covered by your operating system's own encryption (FileVault,
-BitLocker, or the equivalent). An extra passphrase would add a prompt on every browser
-restart while defending only against an attacker who already has code execution or
-physical disk access on your machine — at which point that attacker can capture the
-passphrase too. If you share a computer, use separate OS user accounts or Chrome profiles.
-
-Your AI provider key is stored the same way. It is only ever read by the background
-service worker and is never exposed to a web page, a content script, or any job site.
+The extension adds no separate storage encryption. Protect access to your device and browser profile. Trusted extension pages manage credentials and the worker handles provider requests.
 
 ## Contact
 
-Questions: rohit.mengji@employinc.com
+Questions: rohitmengjih@gmail.com

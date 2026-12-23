@@ -11,6 +11,7 @@ interface Props {
   threshold: number;
   answerBank: SavedAnswer[];
   onChange: (uid: string, value: string) => void;
+  onForget: (field: DetectedField) => void;
   onCommit?: (field: DetectedField, value: string) => void | Promise<boolean | void>;
   onDraft: (field: DetectedField) => void | Promise<string | null | void>;
   onSaveAnswer?: (question: string, answer: string) => void;
@@ -22,10 +23,12 @@ export function ReviewTable({
   threshold,
   answerBank,
   onChange,
+  onForget,
   onCommit,
   onDraft,
   onSaveAnswer,
 }: Props) {
+  const [focused, setFocused] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [onlyReview, setOnlyReview] = useState(false);
 
@@ -45,7 +48,9 @@ export function ReviewTable({
   // low-confidence one, even though its mapping was fine — so it sorts, counts and filters
   // with them. Otherwise "3 need attention" points at rows the ⚠ filter hides.
   const needsAttention = (f: DetectedField) =>
-    needsReview(f, threshold) || filledMap[f.uid]?.ok === false;
+    (onlyReview && focused === f.uid) ||
+    needsReview(f, threshold) ||
+    filledMap[f.uid]?.ok === false;
 
   // Needs-review rows float to the top (using the user's configured threshold, #19).
   const sorted = [...fields].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
@@ -78,7 +83,7 @@ export function ReviewTable({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter fields…"
-          className="flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
+          className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-indigo-400"
         />
         {reviewCount > 0 && (
           <button
@@ -108,6 +113,17 @@ export function ReviewTable({
       <ul
         className="min-h-0 flex-1 overflow-y-auto mt-1"
         role="list"
+        onFocus={(e) =>
+          setFocused(
+            e.target
+              .closest('li')
+              ?.getAttribute('aria-labelledby')
+              ?.replace('oca-field-label-', '') ?? null,
+          )
+        }
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null);
+        }}
         aria-label={`${displayed.length} detected field${displayed.length === 1 ? '' : 's'}`}
       >
         {displayed.map((f) => {
@@ -125,6 +141,7 @@ export function ReviewTable({
               error={filledMap[f.uid]?.error}
               suggestions={suggestions}
               onChange={onChange}
+              onForget={onForget}
               onCommit={onCommit}
               onDraft={onDraft}
               onSaveAnswer={onSaveAnswer}

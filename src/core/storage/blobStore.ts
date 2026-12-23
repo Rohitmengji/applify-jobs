@@ -78,3 +78,16 @@ export async function getFile(id: string): Promise<File | null> {
 export async function deleteBlob(id: string): Promise<void> {
   await db.blobs.delete(id);
 }
+
+type SavedProfile = import('../profile.schema').Profile;
+export async function cleanupRemovedDocuments(previous: SavedProfile, current: SavedProfile) {
+  const ids = (p: SavedProfile) =>
+    [...p.documents.resumes, ...p.documents.coverLetters].map((d) => d.blobId);
+  const removed = ids(previous).filter((id) => !ids(current).includes(id));
+  if (!removed.length) return;
+  const all = await chrome.storage.local.get(null);
+  const retained = JSON.stringify(
+    Object.entries(all).filter(([key]) => key === 'profile' || key.startsWith('profile_')),
+  );
+  for (const id of removed) if (!retained.includes(id)) await deleteBlob(id);
+}

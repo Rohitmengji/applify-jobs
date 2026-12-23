@@ -1,5 +1,5 @@
 import type { DetectedField, FillSource } from '@/core/types';
-import { isSensitiveLabel } from '@/core/engine/learn';
+import { excluded, canFill } from '@/core/engine/policy';
 
 // Source badge palette (IMPLEMENTATION.md §17).
 export const SOURCE_BADGE: Record<FillSource, { label: string; cls: string }> = {
@@ -13,12 +13,7 @@ export const SOURCE_BADGE: Record<FillSource, { label: string; cls: string }> = 
 };
 
 export function needsReview(f: DetectedField, threshold = 0.6): boolean {
-  // User-derived values are trusted: their current edit (manual) or a remembered
-  // correction/answer (learned).
-  if (f.source === 'manual' || f.source === 'learned') return false;
-  // A free-text field mapped but not yet drafted still needs the user's attention (#6).
-  if (f.mappedKey === 'freeText' && !f.value) return true;
-  return f.mappedKey === null || f.source === 'none' || f.confidence < threshold;
+  return !f.existing && !canFill(f, threshold);
 }
 
 /**
@@ -29,11 +24,12 @@ export type FillTier = 'sensitive' | 'input' | 'check' | 'ok';
 
 /** Questions we deliberately never answer — see SENSITIVE_NOTICE for the reason shown. */
 export function isSensitiveField(f: DetectedField): boolean {
-  return f.mappedKey?.startsWith('eeo.') === true || isSensitiveLabel(questionText(f));
+  return excluded(f);
 }
 
 export function fillTier(f: DetectedField, threshold = 0.6): FillTier {
   if (isSensitiveField(f)) return 'sensitive';
+  if (f.existing) return 'ok';
   if (needsReview(f, threshold)) return 'input';
   if (f.source === 'manual' || f.source === 'learned' || f.confidence >= 0.9) return 'ok';
   return 'check';
@@ -81,7 +77,13 @@ export function fieldLabel(f: DetectedField): string {
 export function questionText(f: DetectedField): string {
   const s = f.signals;
   return (
-    s.label || s.ariaLabel || s.placeholder || s.nearbyText || humanize(s.name) || humanize(s.id)
+    (f.kind === 'radio-group' && s.legend) ||
+    s.label ||
+    s.ariaLabel ||
+    s.placeholder ||
+    s.nearbyText ||
+    humanize(s.name) ||
+    humanize(s.id)
   );
 }
 

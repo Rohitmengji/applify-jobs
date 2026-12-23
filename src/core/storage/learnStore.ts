@@ -1,3 +1,5 @@
+import { excluded } from '../engine/policy';
+import { safeAnswer } from '../engine/memory';
 import { readPreserving, stamp } from './versioned';
 import type { LearnedMap } from '../engine/learn';
 import { scopeKey, GLOBAL_SCOPE, fieldFromScopeKey } from '../engine/learn';
@@ -62,6 +64,7 @@ export async function recordLearned(
    * Only ever passed for a user edit. A bulk engine fill must not delete anything.
    */
   replaceKeys: string[] = [],
+  exactScopeOnly = false,
 ): Promise<void> {
   if (entries.length === 0) return;
   const run = writeChain.then(async () => {
@@ -70,6 +73,7 @@ export async function recordLearned(
     const write = (k: string, key: ProfileKey | null, value: string) => {
       const prev = map[k];
       // A user answer outranks an engine one; never let a bulk fill downgrade a real answer.
+      if (prev?.origin === 'user' && origin === 'engine') return;
       const keptOrigin = prev?.origin === 'user' ? 'user' : origin;
       map[k] = {
         key,
@@ -87,6 +91,7 @@ export async function recordLearned(
         write(k, key, value); // per-ATS
         written.add(k);
       }
+      if (exactScopeOnly) continue;
       const g = scopeKey(null, fingerprint);
       write(g, key, value); // global fallback
       written.add(g);
@@ -250,6 +255,8 @@ export async function importLearned(incoming: LearnedMap): Promise<number> {
   for (const [key, entry] of Object.entries(incoming)) {
     if (!entry || typeof entry !== 'object') continue;
     if (!entry.value || typeof entry.value !== 'string') continue;
+    const field = fieldFromScopeKey(key);
+    if (!key.includes('::') || !field || excluded(field) || !safeAnswer(entry.value)) continue;
     const prev = existing[key];
     // Keep the entry with the newer updatedAt, or import if new
     if (!prev || (entry.updatedAt && entry.updatedAt > (prev.updatedAt ?? 0))) {
@@ -265,5 +272,7 @@ export async function importLearned(incoming: LearnedMap): Promise<number> {
 // Distinct learned fields (count the global entries — one per fingerprint).
 export async function countLearned(): Promise<number> {
   const map = await getLearned();
-  return Object.keys(map).filter((k) => k.startsWith(`${GLOBAL_SCOPE}::`)).length;
+  return Object.keys(map).filter(
+    (k) => k.startsWith(`${GLOBAL_SCOPE}::`) || k.startsWith('manual/'),
+  ).length;
 }

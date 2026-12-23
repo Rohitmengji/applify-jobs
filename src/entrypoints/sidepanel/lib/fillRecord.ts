@@ -12,6 +12,7 @@ export type PendingSubmit = { url: string; label: string };
 interface RecordArgs {
   tabId: number;
   fields: DetectedField[];
+  rememberEdits: boolean;
   adapterId: string | null;
   /** Wizard step this fill happened on, so cross-step review items are labelled correctly. */
   step: number;
@@ -28,6 +29,7 @@ interface RecordArgs {
 export async function recordFillOutcome({
   tabId,
   fields,
+  rememberEdits,
   adapterId,
   step,
   threshold,
@@ -35,7 +37,6 @@ export async function recordFillOutcome({
 }: RecordArgs): Promise<PendingSubmit | null> {
   const info = await sendToFrame(tabId, 0, { type: 'GET_PAGE_INFO' });
   if (info?.type !== 'PAGE_INFO') {
-    await clearFillProgress(); // no URL available — best-effort clear
     return null;
   }
 
@@ -48,7 +49,14 @@ export async function recordFillOutcome({
     answers: fields
       // Invariant 4: protected fields are never filled, so there is nothing to record — and
       // recording the question alongside an answer we did not give would be worse than useless.
-      .filter((f) => !isSensitiveField(f) && f.kind !== 'file' && f.value)
+      .filter(
+        (f) =>
+          rememberEdits &&
+          filled[f.uid]?.ok &&
+          !isSensitiveField(f) &&
+          f.kind !== 'file' &&
+          f.value,
+      )
       .map((f) => ({ label: questionText(f), value: f.value as string })),
   });
 
@@ -58,7 +66,7 @@ export async function recordFillOutcome({
   await addReviewItems(
     info.url,
     fields
-      .filter((f) => f.value && !isSensitiveField(f))
+      .filter((f) => f.value && rememberEdits && filled[f.uid]?.ok && !isSensitiveField(f))
       .filter((f) => {
         const tier = fillTier(f, threshold);
         // Anything the user typed or confirmed is theirs already.
@@ -75,7 +83,7 @@ export async function recordFillOutcome({
   );
 
   const totalFields = fields.filter((f) => f.kind !== 'file').length;
-  const mapped = fields.filter((f) => f.mappedKey != null).length;
+  const mapped = fields.filter((f) => f.kind !== 'file' && f.mappedKey != null).length;
   const okCount = Object.values(filled).filter((f) => f.ok).length;
   const failed = Object.values(filled).filter((f) => !f.ok).length;
   await recordFillStats({
@@ -99,28 +107,4 @@ export async function recordFillOutcome({
   ).catch(() => {});
 
   return { url: info.url, label: `${info.role} — ${info.company}` };
-}
-
-/**
- * Read back DOM values after a fill to catch writes that silently reverted (React
- * re-render, framework override). Returns per-uid row errors ready to merge into the
- * filled map — marking the actual rows, because a bare count leaves the user hunting a
- * 24-field form for the 3 that slipped.
- */
-export async function verifyFilledValues(
-  tabId: number,
-  uids: string[],
-): Promise<Record<string, { ok: false; error: string }>> {
-  const out: Record<string, { ok: false; error: string }> = {};
-  const vr = await sendToFrame(tabId, 0, { type: 'VERIFY', uids });
-  if (vr?.type !== 'VERIFY_RESULT') return out;
-  for (const mm of vr.mismatches) {
-    out[mm.uid] = {
-      ok: false,
-      error: mm.actual
-        ? `Didn't stick — the page still shows "${mm.actual}". Fix it on the page.`
-        : "Didn't stick — the page cleared this. Fix it on the page.",
-    };
-  }
-  return out;
 }

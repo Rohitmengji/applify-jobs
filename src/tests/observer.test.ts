@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { startObserver, pauseObserver, resumeObserver } from '@/core/engine/observer';
+import {
+  observedField,
+  startObserver,
+  pauseObserver,
+  resumeObserver,
+} from '@/core/engine/observer';
 
 // The passive observer is what learns from edits made directly ON the job page (as opposed
 // to in the side panel). Two of its failure modes are invisible until weeks of use have
@@ -7,7 +12,8 @@ import { startObserver, pauseObserver, resumeObserver } from '@/core/engine/obse
 
 interface Sent {
   type: string;
-  entries: { fingerprint: string; key: string | null; value: string }[];
+  value: string;
+  key: string;
   adapterId: string | null;
 }
 
@@ -21,11 +27,14 @@ beforeEach(() => {
       id: 'test-extension-id',
       sendMessage: (m: Sent) => {
         sent.push(m);
-        return Promise.resolve();
+        return Promise.resolve({ saved: true });
       },
     },
   };
-  startObserver(); // idempotent — only the first call attaches listeners
+  startObserver(
+    (el) => ({ ...observedField(el), memoryKey: 'manual/default::text|test' }),
+    () => true,
+  ); // idempotent — only the first call attaches listeners
   resumeObserver();
 });
 
@@ -53,7 +62,7 @@ describe('passive observer', () => {
     edit(el, 'Janey');
 
     expect(sent).toHaveLength(1);
-    expect(sent[0].entries[0]).toMatchObject({ key: null, value: 'Janey' });
+    expect(sent[0]).toMatchObject({ value: 'Janey' });
   });
 
   it('does NOT re-learn our own fill when the user just tabs through it', () => {
@@ -76,7 +85,7 @@ describe('passive observer', () => {
     // The whole point of a correction is that it is the SECOND write to this element.
     edit(el, '60 days');
     expect(sent).toHaveLength(2);
-    expect(sent[1].entries[0].value).toBe('60 days');
+    expect(sent[1].value).toBe('60 days');
   });
 
   it('ignores repeated blurs that change nothing', () => {

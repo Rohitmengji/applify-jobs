@@ -1,3 +1,4 @@
+import { trackElement } from './target';
 import { classifyKind, extractSignals } from './signals';
 import { cssEscape } from './css';
 import type { DetectedField, FieldKind, FieldSignals } from '../types';
@@ -62,8 +63,7 @@ export function detectFields(root: ParentNode = document): DetectedField[] {
       seenRadioNames.add(name);
     }
 
-    const uid = el.getAttribute('data-oca-uid') ?? crypto.randomUUID();
-    el.setAttribute('data-oca-uid', uid);
+    const uid = trackElement(el);
 
     out.push({
       uid,
@@ -89,13 +89,12 @@ function enrichRadioOptions(el: HTMLElement, kind: FieldKind): FieldSignals {
       `input[type=radio][name="${cssEscape(name)}"]`,
     );
     signals.options = Array.from(radios).map((r) => {
-      const id = r.id;
-      const lbl = id ? root.querySelector(`label[for="${cssEscape(id)}"]`) : r.closest('label');
+      const lbl = r.labels?.[0] ?? r.closest('label');
       return (lbl?.textContent ?? r.value).replace(/\s+/g, ' ').trim();
     });
     // label of the *group* is usually a fieldset legend
     const legend = el.closest('fieldset')?.querySelector('legend')?.textContent;
-    if (legend && !signals.label) signals.label = legend.replace(/\s+/g, ' ').trim();
+    if (legend) signals.label = legend.replace(/\s+/g, ' ').trim();
   }
   return signals;
 }

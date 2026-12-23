@@ -1,7 +1,9 @@
+import { notifyEdit } from '@/core/messages';
+import { fillContext, rememberEdit } from '@/core/storage/answerMemory';
 import { defineBackground } from 'wxt/utils/define-background';
 import { getProfile } from '@/core/storage/profileStore';
-import { getFile } from '@/core/storage/blobStore';
-import { recordLearned } from '@/core/storage/learnStore';
+
+import { blockedSignals, isSensitiveLabel } from '@/core/engine/policy';
 import {
   mapFieldsWithLLM,
   draftAnswerWithLLM,
@@ -10,18 +12,8 @@ import {
   tailorResumeWithLLM,
   testLLM,
 } from '@/core/llm/client';
-import { findAnswer, rememberAnswer } from '@/core/llm/answerBank';
-import type { ToBackground, FromBackground, FromContent } from '@/core/messages';
-
-// base64-encode a File, chunked to avoid the call-stack limit on large résumés (§25).
-async function fileToB64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const CHUNK = 0x8000;
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += CHUNK)
-    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  return btoa(bin);
-}
+import { findAnswer } from '@/core/llm/answerBank';
+import type { ToBackground, FromBackground } from '@/core/messages';
 
 // IMPLEMENTATION.md §16 — orchestrator + the ONLY context that talks to the LLM,
 // so API keys never enter a web page. Also wires the toolbar icon to the side panel.
@@ -71,68 +63,43 @@ export default defineBackground(() => {
     }
   });
 
-  // Keyboard shortcut: Ctrl+Shift+F → detect, attach résumé, and fill all fields on the
-  // active tab — a complete one-key fill without opening the panel. Stops at review (the
-  // content script never submits).
-  chrome.commands.onCommand.addListener(async (command) => {
-    if (command !== 'fill-page') return;
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) return;
-    const tabId = tab.id;
-    try {
-      const profile = await getProfile();
-
-      // Prepare the résumé once (bytes live in the extension's IndexedDB, reachable here).
-      let resume: { b64: string; filename: string; mime: string } | null = null;
-      const defaultDoc =
-        profile.documents.resumes?.find((r) => r.id === profile.documents.defaultResumeId) ??
-        profile.documents.resumes?.[0];
-      const resumeBlobId = defaultDoc?.blobId ?? profile.documents.resumeBlobId;
-      if (resumeBlobId) {
-        const file = await getFile(resumeBlobId);
-        if (file) resume = { b64: await fileToB64(file), filename: file.name, mime: file.type };
-      }
-
-      const frames = await chrome.webNavigation.getAllFrames({ tabId });
-      for (const frame of frames ?? []) {
-        const res = (await chrome.tabs
-          .sendMessage(tabId, { type: 'DETECT' }, { frameId: frame.frameId })
-          .catch(() => null)) as FromContent | null;
-        if (res?.type !== 'DETECTED' || !res.fields.length) continue;
-
-        // Résumé first (most file inputs on applications ARE the résumé), then the rest.
-        if (resume) {
-          const fileField =
-            res.fields.find((f) => f.mappedKey === 'documents.resume') ??
-            res.fields.find((f) => f.kind === 'file');
-          if (fileField) {
-            await chrome.tabs
-              .sendMessage(
-                tabId,
-                { type: 'FILL_FILE', uid: fileField.uid, ...resume },
-                { frameId: frame.frameId },
-              )
-              .catch(() => null);
-          }
-        }
-
-        const fills = res.fields
-          .filter((f) => f.value != null && f.mappedKey !== 'documents.resume')
-          .map((f) => ({ uid: f.uid, value: f.value as string }));
-        if (fills.length) {
-          await chrome.tabs
-            .sendMessage(tabId, { type: 'FILL', fields: fills }, { frameId: frame.frameId })
-            .catch(() => null);
-        }
-      }
-    } catch {
-      /* tab not ready or no content script */
+  chrome.commands.onCommand.addListener((command, tab) => {
+    if (command === 'fill-page' && tab?.windowId != null)
+      void chrome.sidePanel.open({ windowId: tab.windowId });
+  });
+  // Only extension pages and the worker can access storage containing credentials.
+  void chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+  chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg?.type === 'GET_PANEL_PREFERENCES') {
+      void chrome.storage.local
+        .get(['rememberEdits', 'llmApiKey', 'llmProvider'])
+        .then((s) =>
+          respond({
+            rememberEdits: s.rememberEdits === true,
+            providerReady: !!s.llmApiKey || s.llmProvider === 'ollama',
+          }),
+        )
+        .catch(() => respond({ rememberEdits: false, providerReady: false }));
+      return true;
     }
+    if (msg?.type === 'GET_FILL_CONTEXT') {
+      void fillContext(sender.url)
+        .then(respond)
+        .catch(() => respond(null));
+      return true;
+    }
+    if (msg?.type === 'REMEMBER_EDIT') {
+      void rememberEdit(msg.key, msg.value)
+        .then((saved) => {
+          respond({ saved });
+          if (saved && sender.tab?.id) void notifyEdit(sender.tab.id, msg.uid);
+        })
+        .catch(() => respond({ saved: false }));
+      return true;
+    }
+    return false;
   });
 
-  // Badge: show field count on the toolbar icon for the active tab.
-  // Listen for DETECTED broadcasts from content scripts.
-  // Also handle LEARN_FIELD from the passive observer.
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (msg?.type === 'DETECTED' && sender.tab?.id) {
       const count = (msg.fields as unknown[])?.length ?? 0;
@@ -147,9 +114,6 @@ export default defineBackground(() => {
         // Cosmetic, same as above.
         .catch(() => {});
     }
-    if (msg?.type === 'LEARN_FIELD' && msg.entries) {
-      void recordLearned(msg.entries, msg.adapterId ?? null);
-    }
     // Don't return true — don't hold the channel open for broadcasts
   });
 
@@ -163,6 +127,7 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((msg: ToBackground, _sender, sendResponse) => {
     // Ignore broadcasts meant for the side panel (DETECTED/STATUS/FIELD_FILLED) so we
     // don't hold the message channel open for messages we never answer.
+    if (_sender?.tab && !_sender.url?.startsWith('chrome-extension://')) return false;
     if (!msg || !HANDLED.has(msg.type)) return false;
 
     // Keep service worker alive during LLM calls
@@ -235,7 +200,10 @@ export default defineBackground(() => {
             // Guard the network call so a failure (no key, non-2xx, offline) resolves
             // the channel with an empty result instead of hanging the side panel (#21).
             try {
-              mappings = await mapFieldsWithLLM(msg.unresolved, profile);
+              const safe = msg.unresolved.filter(
+                (f) => f.signals && !blockedSignals(f.signals as object),
+              );
+              if (safe.length) mappings = await mapFieldsWithLLM(safe, profile);
             } catch (e) {
               console.warn('LLM field mapping failed', e);
             }
@@ -245,6 +213,16 @@ export default defineBackground(() => {
         }
         case 'LLM_DRAFT_ANSWER': {
           const profile = await getProfile();
+          if (isSensitiveLabel(msg.question)) {
+            sendResponse({
+              type: 'LLM_DRAFT_RESULT',
+              uid: msg.uid,
+              answer: '',
+              source: 'none',
+              error: 'Answer this question directly on the application.',
+            });
+            break;
+          }
           // Resolution order (§20): answer bank (threshold 0.4) → learned store → LLM → blank.
           // Lower threshold (0.4 vs default 0.5) catches more bank hits, reducing LLM calls
           // for repeat applicants where label wording varies slightly across ATSes.
@@ -261,12 +239,6 @@ export default defineBackground(() => {
               if (!answer) error = 'The AI returned an empty answer — try again.';
               if (answer) {
                 source = 'llm';
-                // Auto-save LLM-drafted answers so the same question never hits the LLM
-                // again. Strip the field-type prefix the side panel adds. Awaited, not
-                // fire-and-forget: the response keeps the worker alive, so finishing the
-                // write here is what stops MV3 killing it mid-save.
-                const rawQ = msg.question.replace(/^\[FIELD TYPE:[^\]]*\]\s*/g, '').trim();
-                await rememberAnswer(rawQ, answer);
               }
             } catch (e) {
               error = e instanceof Error ? e.message : String(e);

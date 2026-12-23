@@ -65,22 +65,16 @@ matcher could not place.
 
 Go to the **Settings** tab:
 
-1. Toggle **"Enable AI assist"** ON.
-2. Choose a provider and paste your own API key. See
-   [API_KEY_GUIDE.md](./API_KEY_GUIDE.md) for where to get one.
-3. Click **"Test AI connection"** to confirm it works.
+1. Choose a provider and enter your key. For OpenAI, you can also select **Import OpenAI key** and choose a local .env file containing OpenAIKey or OPENAI_API_KEY. Local Ollama needs no key.
+2. Turn on **Enable AI assist** and click **Save profile**.
+3. **Test AI connection** sends a request that may incur a provider charge.
 
-Calls are billed to your own provider account. Nothing is shared, and there is no allowance
-to run out of. If you prefer to keep everything on your machine, point the provider at a
-local **Ollama** instance — no key required.
+### Step 4. Review an application
 
-### Step 4: Test It
-
-1. Navigate to any job application page (e.g., a Greenhouse or Lever posting).
-2. Click the OneClick Apply icon → the side panel opens.
-3. Click **"Detect"** — the extension finds all form fields.
-4. Review the mappings, then click **"Fill"**.
-5. **You review and submit** — the extension never auto-submits.
+1. Open an application and the extension panel. Click **Detect** to refresh.
+2. Optionally enable **Remember my answers on this device**. Type directly into the application or edit the preview. Training lets you review, edit or forget remembered answers.
+3. Review proposed answers. Choose a résumé only if the identified destination is correct.
+4. Select **Fill reviewed fields**. Check the result and complete sensitive questions on the page. Continue to each step and submit yourself.
 
 ---
 
@@ -126,13 +120,12 @@ See the full step-by-step guide: [API_KEY_GUIDE.md](./API_KEY_GUIDE.md)
 
 ## Keyboard Shortcut
 
-**Ctrl+Shift+F** (Mac: **Cmd+Shift+F**) — Detect and fill all fields on the current page without opening the panel.
+**Ctrl+Shift+F** (Mac: **Cmd+Shift+F**) — Open the application review panel.
 
 ---
 
 ## Privacy & Security
 
-- All your data stays **local** on your machine (never sent to any server).
-- API keys are stored in Chrome's encrypted local storage.
-- The only network call is to the AI provider (OpenAI/Anthropic) when AI features are used.
+- Profile data and keys are stored locally without separate extension encryption. Protect access to your browser profile.
+- Fills share the selected answers with the application page. AI actions can send questions, job details, profile information and résumé text to the chosen provider.
 - The extension **never auto-submits** any form.

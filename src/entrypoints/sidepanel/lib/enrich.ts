@@ -1,6 +1,7 @@
 import type { DetectedField } from '@/core/types';
 import { sendTypedToBackground } from '@/core/messages';
 import type { ProfileKey } from '@/core/profile.schema';
+import { excluded } from '@/core/engine/policy';
 import { getProfile } from '@/core/storage/profileStore';
 import { valueForKey } from '@/core/engine/values';
 
@@ -21,6 +22,10 @@ export async function enrichWithLLM(current: DetectedField[]): Promise<Map<strin
   // High-confidence fields stay deterministic. Capped at 10 per batch to control cost.
   const candidates = current.filter(
     (f) =>
+      !excluded(f) &&
+      !f.existing &&
+      !f.value &&
+      f.source !== 'manual' &&
       f.kind !== 'file' &&
       (f.mappedKey === null || (f.confidence >= 0.3 && f.confidence < threshold)),
   );
@@ -29,14 +34,26 @@ export async function enrichWithLLM(current: DetectedField[]): Promise<Map<strin
 
   const res = await sendTypedToBackground({
     type: 'LLM_MAP_FIELDS',
-    unresolved: batch.map((f) => ({ uid: f.uid, signals: f.signals })),
+    unresolved: batch.map(({ uid, signals: s }) => ({
+      uid,
+      signals: {
+        label: s.label || s.ariaLabel || s.placeholder,
+        inputType: s.inputType,
+        required: s.required,
+      },
+    })),
   });
   if (res.type !== 'LLM_MAP_RESULT') return out;
 
   const byUid = new Map(res.mappings.map((m) => [m.uid, m]));
-  for (const f of current) {
+  for (const f of batch) {
     const m = byUid.get(f.uid);
-    if (!m || !m.key) continue;
+    if (
+      !m?.key ||
+      /^(eeo|workAuth|salary|documents)\./.test(m.key) ||
+      !(m.confidence >= 0 && m.confidence <= 1)
+    )
+      continue;
     // Only adopt LLM result if it improves confidence over the current heuristic
     if (f.mappedKey && m.confidence <= f.confidence) continue;
     const key = m.key as ProfileKey;
